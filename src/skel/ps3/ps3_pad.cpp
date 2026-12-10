@@ -242,19 +242,22 @@ PS3_PadPoll(void)
 {
 	ReadPad();
 
-	// Link Pause Menu Sensitivity (20%-200%, 20 = 100%) directly to mouse speed
+	// Link Pause Menu 3rd Person & 1st Person Sensitivity (20%-200%, 20 = 100%)
 	int sens3 = (gPS3Sens3rd >= 4 && gPS3Sens3rd <= 40) ? gPS3Sens3rd : 20;
+	int sens1 = (gPS3Sens1st >= 4 && gPS3Sens1st <= 40) ? gPS3Sens1st : 20;
 	ps3_kbm_set_menu_sens((float)sens3 / 20.0f);
+	ps3_kbm_set_aim_sens((float)sens1 / 20.0f);
+	ps3_kbm_set_deadzone_r(PS3_PadDeadzone(true));
 
 	ps3_kbm_poll();
 
 	// PC Typed Cheat Codes (A-Z)
 	char cheat_ch;
 	while ((cheat_ch = ps3_kbm_pop_cheat_char()) != 0) {
-		CPad::GetPad(0)->AddToCheatString(cheat_ch);
+		CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
 	}
 
-	// PC Standard Mode (Free-Aim Crosshair + 360 TPP Mouse) — F3 to toggle
+	// PC Standard Mode (Free-Aim + 360 TPP Mouse) — F3 to toggle
 	float tpp_dx = 0.0f, tpp_dy = 0.0f;
 	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
 		FrontEndMenuManager.m_ControlMethod = 0;
