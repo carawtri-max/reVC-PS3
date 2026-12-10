@@ -273,8 +273,8 @@ PS3_PadPoll(void)
 	float tpp_dx = 0.0f, tpp_dy = 0.0f;
 	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
 		CCamera::m_bUseMouse3rdPerson = true;
-		CPad::PCTempMouseControllerState.x += tpp_dx;
-		CPad::PCTempMouseControllerState.y += tpp_dy;
+		CPad::PCTempMouseControllerState.X += tpp_dx;
+		CPad::PCTempMouseControllerState.Y += tpp_dy;
 	} else {
 		CCamera::m_bUseMouse3rdPerson = false;
 	}
