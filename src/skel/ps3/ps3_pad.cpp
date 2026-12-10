@@ -20,6 +20,8 @@
 
 #include "ps3_platform.h"
 #include "ps3_kbm.h"
+#include "Pad.h"
+#include "Camera.h"
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -260,6 +262,23 @@ PS3_PadPoll(void)
 {
 	ReadPad();
 	ps3_kbm_poll();
+
+	// PC Typed Cheat Codes (A-Z)
+	char cheat_ch;
+	while ((cheat_ch = ps3_kbm_pop_cheat_char()) != 0) {
+		CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
+	}
+
+	// PC 360-degree TPP Mouse Camera (F3 to toggle ON/OFF)
+	float tpp_dx = 0.0f, tpp_dy = 0.0f;
+	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
+		CCamera::m_bUseMouse3rdPerson = true;
+		CPad::PCTempMouseControllerState.x += tpp_dx;
+		CPad::PCTempMouseControllerState.y += tpp_dy;
+	} else {
+		CCamera::m_bUseMouse3rdPerson = false;
+	}
+
 	ps3_kbm_apply_to_pad(&data, false);
 
 	buttons[GLFW_GAMEPAD_BUTTON_A] = data.BTN_CROSS;
