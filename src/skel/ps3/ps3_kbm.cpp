@@ -37,8 +37,7 @@ static bool g_kb_connected = false;
 static bool g_mouse_connected = false;
 
 static bool g_keys[256];
-static bool g_prev_keys[256];
-static char g_cheat_buf[32];
+static char g_cheat_buf[64];
 static int  g_cheat_head = 0;
 static int  g_cheat_tail = 0;
 
@@ -46,19 +45,20 @@ static bool g_mod_shift = false;
 static bool g_mod_ctrl = false;
 static bool g_mod_alt = false;
 
-static u8  g_mouse_buttons = 0;
-static int g_mouse_dx = 0;
-static int g_mouse_dy = 0;
-static int g_mouse_wheel = 0;
+static u8    g_mouse_buttons = 0;
+static int   g_mouse_dx = 0;
+static int   g_mouse_dy = 0;
+static int   g_mouse_wheel = 0;
+static float g_smooth_dx = 0.0f;
+static float g_smooth_dy = 0.0f;
 
-// F2 = Driving Mode toggle, F3 = PC 360-degree TPP Camera toggle (ON by default)
+// F2 = Driving Mode toggle, F3 = PC Standard (Crosshair + 360 TPP Mouse) toggle
 static bool g_car_mode = false;
-static bool g_f2_prev = false;
 static bool g_tpp_cam = true;
-static bool g_f3_prev = false;
 
-// Sensitivity defaults (overridden by kbm.ini if present)
-static float g_tpp_sens = 2.5f;
+// Sensitivity defaults (scaled live by Pause Menu 3rd Person Sensitivity)
+static float g_tpp_sens = 3.0f;
+static float g_menu_sens_mult = 1.0f;
 static float g_mouse_sens = 12.0f;
 static int   g_deadzone_boost = 75;
 static bool  g_invert_y = false;
@@ -121,7 +121,7 @@ mouse_to_stick_offset(int delta)
 		return 0;
 	int sign = (delta > 0) ? 1 : -1;
 	int mag = (delta > 0) ? delta : -delta;
-	int scaled = g_deadzone_boost + (int)(mag * g_mouse_sens);
+	int scaled = g_deadzone_boost + (int)(mag * g_mouse_sens * g_menu_sens_mult);
 	if (scaled > 127)
 		scaled = 127;
 	return sign * scaled;
@@ -134,17 +134,16 @@ ps3_kbm_init(const char *config_dir)
 		return;
 
 	memset(g_keys, 0, sizeof(g_keys));
-	memset(g_prev_keys, 0, sizeof(g_prev_keys));
 	g_cheat_head = g_cheat_tail = 0;
 	g_mod_shift = g_mod_ctrl = g_mod_alt = false;
 	g_mouse_buttons = 0;
 	g_mouse_dx = g_mouse_dy = g_mouse_wheel = 0;
+	g_smooth_dx = g_smooth_dy = 0.0f;
 	g_kb_connected = false;
 	g_mouse_connected = false;
 	g_car_mode = false;
-	g_f2_prev = false;
 	g_tpp_cam = true;
-	g_f3_prev = false;
+	g_menu_sens_mult = 1.0f;
 
 	load_config(config_dir);
 
@@ -172,7 +171,7 @@ ps3_kbm_poll(void)
 	if (!g_inited)
 		return;
 
-	// ---- Keyboard ----
+	// ---- Keyboard (drain all queued packets so cheat typing never drops keys) ----
 	KbInfo kb_info;
 	memset(&kb_info, 0, sizeof(kb_info));
 	if (ioKbGetInfo(&kb_info) == 0) {
@@ -185,10 +184,15 @@ ps3_kbm_poll(void)
 				memset(g_keys, 0, sizeof(g_keys));
 			}
 
-			KbData kb_data;
-			memset(&kb_data, 0, sizeof(kb_data));
-			if (ioKbRead(0, &kb_data) == 0 && kb_data.nb_keycode > 0) {
-				memset(g_keys, 0, sizeof(g_keys));
+			for (int p = 0; p < 8; p++) {
+				KbData kb_data;
+				memset(&kb_data, 0, sizeof(kb_data));
+				if (ioKbRead(0, &kb_data) != 0 || kb_data.nb_keycode == 0)
+					break;
+
+				bool cur_keys[256];
+				memset(cur_keys, 0, sizeof(cur_keys));
+
 				g_mod_shift = (kb_data.mkey._KbMkeyU._KbMkeyS.l_shift != 0) ||
 				              (kb_data.mkey._KbMkeyU._KbMkeyS.r_shift != 0);
 				g_mod_ctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0) ||
@@ -196,10 +200,29 @@ ps3_kbm_poll(void)
 				g_mod_alt   = (kb_data.mkey._KbMkeyU._KbMkeyS.l_alt != 0);
 
 				for (int i = 0; i < kb_data.nb_keycode; i++) {
-					u16 code = kb_data.keycode[i];
+					u16 code = kb_data.keycode[i] & 0xFF;
 					if (code > 0 && code < 256)
-						g_keys[code] = true;
+						cur_keys[code] = true;
 				}
+
+				// Capture newly pressed A-Z keys per packet for PC cheats
+				for (int code = 0x04; code <= 0x1D; code++) {
+					if (cur_keys[code] && !g_keys[code]) {
+						int next = (g_cheat_head + 1) & 63;
+						if (next != g_cheat_tail) {
+							g_cheat_buf[g_cheat_head] = (char)('A' + (code - 0x04));
+							g_cheat_head = next;
+						}
+					}
+				}
+
+				// Edge-detect F2 (Vehicle Mode) and F3 (PC Standard + TPP Cam)
+				if (cur_keys[HID_F2] && !g_keys[HID_F2])
+					g_car_mode = !g_car_mode;
+				if (cur_keys[HID_F3] && !g_keys[HID_F3])
+					g_tpp_cam = !g_tpp_cam;
+
+				memcpy(g_keys, cur_keys, sizeof(g_keys));
 			}
 		} else if (g_kb_connected) {
 			g_kb_connected = false;
@@ -207,29 +230,6 @@ ps3_kbm_poll(void)
 			g_mod_shift = g_mod_ctrl = g_mod_alt = false;
 		}
 	}
-
-	// Capture newly pressed A-Z keys for PC cheat codes
-	for (int code = 0x04; code <= 0x1D; code++) {
-		if (g_keys[code] && !g_prev_keys[code]) {
-			int next = (g_cheat_head + 1) & 31;
-			if (next != g_cheat_tail) {
-				g_cheat_buf[g_cheat_head] = (char)('A' + (code - 0x04));
-				g_cheat_head = next;
-			}
-		}
-	}
-	memcpy(g_prev_keys, g_keys, sizeof(g_prev_keys));
-
-	// Edge-detect F2 (Vehicle Mode) and F3 (PC TPP Mouse Cam)
-	bool f2_now = g_keys[HID_F2];
-	if (f2_now && !g_f2_prev)
-		g_car_mode = !g_car_mode;
-	g_f2_prev = f2_now;
-
-	bool f3_now = g_keys[HID_F3];
-	if (f3_now && !g_f3_prev)
-		g_tpp_cam = !g_tpp_cam;
-	g_f3_prev = f3_now;
 
 	// ---- Mouse (drain buffered packets for responsive aim) ----
 	g_mouse_dx = 0;
@@ -244,9 +244,10 @@ ps3_kbm_poll(void)
 				g_mouse_connected = true;
 				ioMouseClearBuf(0);
 				g_mouse_buttons = 0;
+				g_smooth_dx = g_smooth_dy = 0.0f;
 			}
 
-			for (int p = 0; p < 8; p++) {
+			for (int p = 0; p < 12; p++) {
 				mouseData m_data;
 				memset(&m_data, 0, sizeof(m_data));
 				if (ioMouseGetData(0, &m_data) != 0 || m_data.update == 0)
@@ -259,6 +260,7 @@ ps3_kbm_poll(void)
 		} else if (g_mouse_connected) {
 			g_mouse_connected = false;
 			g_mouse_buttons = 0;
+			g_smooth_dx = g_smooth_dy = 0.0f;
 		}
 	}
 }
@@ -378,8 +380,22 @@ ps3_kbm_pop_cheat_char(void)
 	if (g_cheat_head == g_cheat_tail)
 		return 0;
 	char c = g_cheat_buf[g_cheat_tail];
-	g_cheat_tail = (g_cheat_tail + 1) & 31;
+	g_cheat_tail = (g_cheat_tail + 1) & 63;
 	return c;
+}
+
+void
+ps3_kbm_set_menu_sens(float mult)
+{
+	if (mult < 0.2f) mult = 0.2f;
+	if (mult > 3.0f) mult = 3.0f;
+	g_menu_sens_mult = mult;
+}
+
+unsigned char
+ps3_kbm_get_mouse_buttons(void)
+{
+	return g_mouse_buttons;
 }
 
 bool
@@ -388,7 +404,17 @@ ps3_kbm_get_tpp_mouse(float *out_dx, float *out_dy)
 	if (!g_inited || !g_tpp_cam)
 		return false;
 
-	if (out_dx) *out_dx = (float)g_mouse_dx * g_tpp_sens;
-	if (out_dy) *out_dy = (float)(g_invert_y ? -g_mouse_dy : g_mouse_dy) * g_tpp_sens;
+	float scale = g_tpp_sens * g_menu_sens_mult;
+	float raw_x = (float)g_mouse_dx * scale;
+	float raw_y = (float)(g_invert_y ? -g_mouse_dy : g_mouse_dy) * scale;
+
+	// Light smoothing to remove 125Hz USB polling jitter
+	g_smooth_dx = raw_x * 0.75f + g_smooth_dx * 0.25f;
+	g_smooth_dy = raw_y * 0.75f + g_smooth_dy * 0.25f;
+	if (g_mouse_dx == 0 && g_smooth_dx > -0.15f && g_smooth_dx < 0.15f) g_smooth_dx = 0.0f;
+	if (g_mouse_dy == 0 && g_smooth_dy > -0.15f && g_smooth_dy < 0.15f) g_smooth_dy = 0.0f;
+
+	if (out_dx) *out_dx = g_smooth_dx;
+	if (out_dy) *out_dy = g_smooth_dy;
 	return true;
 }
