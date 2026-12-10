@@ -1,0 +1,28 @@
+name: Build PS3 PKG (with USB KB+M)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-pkg:
+    runs-on: ubuntu-latest
+    container:
+      image: mayo2853/ps3dev-latest:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build PS3 PKG
+        run: |
+          export PS3DEV=/usr/local/ps3dev
+          export PSL1GHT=$PS3DEV
+          export PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH
+          make -C ps3 -j$(nproc)
+
+      - name: Upload built PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps3-kbm-pkg
+          path: ps3/*.pkg
