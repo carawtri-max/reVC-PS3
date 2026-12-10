@@ -1,16 +1,5 @@
 // ps3_pad.cpp -- the glfw* calls of the game's input code (see ps3_glfw.h),
 // on the DualShock 3 + USB Keyboard & Mouse (via ps3_kbm).
-//
-// The pad code is Doom64-PS3's / Quake2PS3's (survived plugging, unplugging
-// and powering pads off and on on hardware):
-//  - ioPadGetInfo2 (per port status, bit 1 = "assignment changed");
-//  - only the pad on port 1 (index 0) plays, as on the PS2;
-//  - the data is NOT skipped when len == 0 (the buffer keeps the previous
-//    poll; skipping freezes the sticks);
-//  - if the library keeps failing, it is ended and started again.
-//
-// The game sees an SDL/GLFW style gamepad (Xbox layout, which re3 maps
-// back to the PS2 buttons: A = cross, B = circle, X = square, Y = triangle).
 
 #include "common.h"
 #include "crossplatform.h"
@@ -26,6 +15,9 @@
 #endif
 #include "Pad.h"
 #include "Camera.h"
+#include "Frontend.h"
+
+extern int8 gPS3Sens3rd, gPS3Sens1st;
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -39,15 +31,8 @@ static int nopad;
 
 static unsigned char buttons[15];
 static float axes[6];
-// Pressure of each button, by the game's button id (ControllerConfig.cpp
-// MapIdToButtonId: 1 circle, 2 cross, 3 square, 4 triangle, 5 L2, 6 R2,
-// 7 L1, 8 R1, 13..16 d-pad up/right/down/left); 0 = no pressure sensor.
 static unsigned char pressure[17];
 
-// Gamepad settings > STICK SETTINGS: dead zones, percent / 5, 1..14 = 5%..70%,
-// 6 = 30% (the 0.3 the game always had). An axis under it reads as centred;
-// the right one also sets where the camera starts turning (Pad.cpp,
-// PS3_LookAround: the game itself waited for 85 of 128 there).
 int8 gPS3DeadzoneL = 6, gPS3DeadzoneR = 6;
 
 float
@@ -62,7 +47,6 @@ PS3_PadDeadzone(bool right)
 static void
 ReleaseAll(void)
 {
-	// "at rest", not zero: zero is a stick pushed all the way
 	memset(&data, 0, sizeof(data));
 	data.ANA_R_H = data.ANA_R_V = STICK_CENTER;
 	data.ANA_L_H = data.ANA_L_V = STICK_CENTER;
@@ -80,7 +64,6 @@ PS3_PadInit(void)
 	if (ret < 0)
 		return;
 	initialized = 1;
-	// pressure: L2/R2 read as analog triggers
 	for (int i = 0; i < MAX_PORT_NUM; i++)
 		ioPadSetPressMode(i, PAD_PRESS_MODE_ON);
 	memset(&info, 0, sizeof(info));
@@ -104,9 +87,9 @@ PS3_PadShutdown(void)
 	port = -1;
 }
 
-static padData portData[MAX_PORT_NUM];	// each pad's last poll
+static padData portData[MAX_PORT_NUM];
 static bool portOn[MAX_PORT_NUM];
-static bool portWaitInput[MAX_PORT_NUM];	// log its first input
+static bool portWaitInput[MAX_PORT_NUM];
 static int portFailures[MAX_PORT_NUM];
 
 static void
@@ -152,7 +135,6 @@ HasInput(const padData &d)
 	       StickOff(d.ANA_R_H) > 48 || StickOff(d.ANA_R_V) > 48;
 }
 
-
 static void
 ReadPad(void)
 {
@@ -182,12 +164,9 @@ ReadPad(void)
 			         (unsigned)last_status[i], (unsigned)info.port_status[i]);
 			last_status[i] = info.port_status[i];
 		}
-		// assignment changed: drop that port's stale buffer
 		if (info.port_status[i] & 2)
 			ioPadClearBuf(i);
 
-		// Ren: only the pad on port 1 plays (another pad, or this one
-		// coming back as 2 after a drop-out, is logged and ignored)
 		if (i != PLAY_PORT)
 			continue;
 
@@ -208,7 +187,6 @@ ReadPad(void)
 			continue;
 		pads++;
 
-		// NOT skipped when len == 0 on purpose, see the header
 		r = ioPadGetData(i, &portData[i]);
 		if (r != 0) {
 			if (portFailures[i] < 5)
@@ -217,7 +195,6 @@ ReadPad(void)
 				PadReinit("GetData failing");
 				return;
 			}
-			// keep the previous state: don't release buttons
 			continue;
 		}
 		portFailures[i] = 0;
@@ -254,7 +231,6 @@ Stick(unsigned v)
 static float
 Trigger(unsigned digital, unsigned pressure)
 {
-	// -1 released .. 1 pressed (GLFW)
 	float p = pressure / 255.0f;
 	if (digital && p < 0.5f)
 		p = 1.0f;
@@ -265,6 +241,11 @@ void
 PS3_PadPoll(void)
 {
 	ReadPad();
+
+	// Link Pause Menu Sensitivity (20%-200%, 20 = 100%) directly to mouse speed
+	int sens3 = (gPS3Sens3rd >= 4 && gPS3Sens3rd <= 40) ? gPS3Sens3rd : 20;
+	ps3_kbm_set_menu_sens((float)sens3 / 20.0f);
+
 	ps3_kbm_poll();
 
 	// PC Typed Cheat Codes (A-Z)
@@ -273,13 +254,20 @@ PS3_PadPoll(void)
 		CPad::GetPad(0)->AddToCheatString(cheat_ch);
 	}
 
-	// PC 360-degree TPP Mouse Camera (F3 to toggle ON/OFF)
+	// PC Standard Mode (Free-Aim Crosshair + 360 TPP Mouse) — F3 to toggle
 	float tpp_dx = 0.0f, tpp_dy = 0.0f;
 	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
+		FrontEndMenuManager.m_ControlMethod = 0;
 		CCamera::m_bUseMouse3rdPerson = true;
 		CPad::PCTempMouseControllerState.x += tpp_dx;
 		CPad::PCTempMouseControllerState.y += tpp_dy;
+
+		unsigned char mb = ps3_kbm_get_mouse_buttons();
+		CPad::PCTempMouseControllerState.lmb = (mb & 0x01) != 0;
+		CPad::PCTempMouseControllerState.rmb = (mb & 0x02) != 0;
+		CPad::PCTempMouseControllerState.mmb = (mb & 0x04) != 0;
 	} else {
+		FrontEndMenuManager.m_ControlMethod = 1;
 		CCamera::m_bUseMouse3rdPerson = false;
 	}
 
@@ -322,11 +310,6 @@ PS3_PadPoll(void)
 	pressure[16] = data.PRE_LEFT;
 }
 
-// How hard a held button is pressed, 1..255, by the game's button id: the
-// accelerator and the brake of the PS2 games (ControllerConfig.cpp). Buttons
-// without a sensor (select, start, L3, R3) and pads that don't report
-// pressure (0 while the button is down) read 255, as before. The DS3's
-// sensors rarely reach 255: the top eighth of the travel counts as full.
 int
 PS3_PadPressure(int button)
 {
@@ -336,7 +319,6 @@ PS3_PadPressure(int button)
 	return p > 255 ? 255 : p;
 }
 
-// Raw DS3 buttons of the last poll, bit n = GLFW_GAMEPAD_BUTTON_n
 unsigned
 PS3_PadButtons(void)
 {
@@ -353,7 +335,6 @@ void
 glfwGetCursorPos(GLFWwindow *window, double *xpos, double *ypos)
 {
 	(void)window;
-	// 0,0 = "no mouse" for CMousePointerStateHelper::GetMouseSetUp
 	if (xpos) *xpos = 0.0;
 	if (ypos) *ypos = 0.0;
 }
@@ -387,7 +368,6 @@ glfwSetInputMode(GLFWwindow *window, int mode, int value)
 int
 glfwJoystickPresent(int jid)
 {
-	// joystick 1 is always there: a pad plugged in later just works
 	return jid == GLFW_JOYSTICK_1 && initialized;
 }
 
@@ -431,9 +411,6 @@ glfwGetGamepadState(int jid, GLFWgamepadstate *state)
 
 // ---- vibration ----------------------------------------------------------------
 
-// The PS2 game's scePadSetActDirect: small motor off, large motor = the shake
-// frequency (CPad::ShakeFreq, 0 = still). Sent when it changes, and again
-// every half second while it runs (a pad plugged in meanwhile gets it too)
 void
 PS3_PadRumble(int large)
 {
