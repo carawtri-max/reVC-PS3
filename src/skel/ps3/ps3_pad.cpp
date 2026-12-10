@@ -1,5 +1,5 @@
 // ps3_pad.cpp -- the glfw* calls of the game's input code (see ps3_glfw.h),
-// on the DualShock 3. No mouse and no keyboard.
+// on the DualShock 3 + USB Keyboard & Mouse (via ps3_kbm).
 //
 // The pad code is Doom64-PS3's / Quake2PS3's (survived plugging, unplugging
 // and powering pads off and on on hardware):
@@ -19,6 +19,7 @@
 #include <sys/systime.h>
 
 #include "ps3_platform.h"
+#include "ps3_kbm.h"
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -80,6 +81,8 @@ PS3_PadInit(void)
 	ReleaseAll();
 	port = -1;
 	connected = 0;
+
+	ps3_kbm_init("/dev_hdd0/game/REVCPS300/USRDIR");
 }
 
 void
@@ -88,6 +91,7 @@ PS3_PadShutdown(void)
 	if (!initialized)
 		return;
 	PS3_PadRumble(0);
+	ps3_kbm_shutdown();
 	ioPadEnd();
 	initialized = 0;
 	connected = 0;
@@ -255,6 +259,8 @@ void
 PS3_PadPoll(void)
 {
 	ReadPad();
+	ps3_kbm_poll();
+	ps3_kbm_apply_to_pad(&data, false);
 
 	buttons[GLFW_GAMEPAD_BUTTON_A] = data.BTN_CROSS;
 	buttons[GLFW_GAMEPAD_BUTTON_B] = data.BTN_CIRCLE;
