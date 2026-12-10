@@ -26,6 +26,7 @@
 #define HID_TAB        0x2B
 #define HID_SPACE      0x2C
 #define HID_F2         0x3B
+#define HID_F3         0x3C
 #define HID_RIGHT      0x4F
 #define HID_LEFT       0x50
 #define HID_DOWN       0x51
@@ -36,22 +37,30 @@ static bool g_kb_connected = false;
 static bool g_mouse_connected = false;
 
 static bool g_keys[256];
-static bool g_mod_lshift = false;
-static bool g_mod_lctrl = false;
-static bool g_mod_lalt = false;
+static bool g_prev_keys[256];
+static char g_cheat_buf[32];
+static int  g_cheat_head = 0;
+static int  g_cheat_tail = 0;
+
+static bool g_mod_shift = false;
+static bool g_mod_ctrl = false;
+static bool g_mod_alt = false;
 
 static u8  g_mouse_buttons = 0;
 static int g_mouse_dx = 0;
 static int g_mouse_dy = 0;
 static int g_mouse_wheel = 0;
 
-// Toggleable driving mode (press F2 anytime)
+// F2 = Driving Mode toggle, F3 = PC 360-degree TPP Camera toggle (ON by default)
 static bool g_car_mode = false;
 static bool g_f2_prev = false;
+static bool g_tpp_cam = true;
+static bool g_f3_prev = false;
 
-// Tunable defaults (overridden by kbm.ini if present)
-static float g_mouse_sens = 3.2f;
-static int   g_deadzone_boost = 44;
+// Sensitivity defaults (overridden by kbm.ini if present)
+static float g_tpp_sens = 2.5f;
+static float g_mouse_sens = 12.0f;
+static int   g_deadzone_boost = 75;
 static bool  g_invert_y = false;
 
 static void
@@ -78,7 +87,11 @@ load_config(const char *config_dir)
 		while (*key && isspace((unsigned char)*key)) key++;
 		while (*val && isspace((unsigned char)*val)) val++;
 
-		if (strncmp(key, "sensitivity", 11) == 0) {
+		if (strncmp(key, "tpp_sens", 8) == 0) {
+			float s = (float)atof(val);
+			if (s >= 0.2f && s <= 20.0f)
+				g_tpp_sens = s;
+		} else if (strncmp(key, "sensitivity", 11) == 0) {
 			float s = (float)atof(val);
 			if (s >= 0.2f && s <= 20.0f)
 				g_mouse_sens = s;
@@ -121,13 +134,17 @@ ps3_kbm_init(const char *config_dir)
 		return;
 
 	memset(g_keys, 0, sizeof(g_keys));
-	g_mod_lshift = g_mod_lctrl = g_mod_lalt = false;
+	memset(g_prev_keys, 0, sizeof(g_prev_keys));
+	g_cheat_head = g_cheat_tail = 0;
+	g_mod_shift = g_mod_ctrl = g_mod_alt = false;
 	g_mouse_buttons = 0;
 	g_mouse_dx = g_mouse_dy = g_mouse_wheel = 0;
 	g_kb_connected = false;
 	g_mouse_connected = false;
 	g_car_mode = false;
 	g_f2_prev = false;
+	g_tpp_cam = true;
+	g_f3_prev = false;
 
 	load_config(config_dir);
 
@@ -172,9 +189,11 @@ ps3_kbm_poll(void)
 			memset(&kb_data, 0, sizeof(kb_data));
 			if (ioKbRead(0, &kb_data) == 0 && kb_data.nb_keycode > 0) {
 				memset(g_keys, 0, sizeof(g_keys));
-				g_mod_lshift = (kb_data.mkey._KbMkeyU._KbMkeyS.l_shift != 0);
-				g_mod_lctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0);
-				g_mod_lalt   = (kb_data.mkey._KbMkeyU._KbMkeyS.l_alt != 0);
+				g_mod_shift = (kb_data.mkey._KbMkeyU._KbMkeyS.l_shift != 0) ||
+				              (kb_data.mkey._KbMkeyU._KbMkeyS.r_shift != 0);
+				g_mod_ctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0) ||
+				              (kb_data.mkey._KbMkeyU._KbMkeyS.r_ctrl != 0);
+				g_mod_alt   = (kb_data.mkey._KbMkeyU._KbMkeyS.l_alt != 0);
 
 				for (int i = 0; i < kb_data.nb_keycode; i++) {
 					u16 code = kb_data.keycode[i];
@@ -185,15 +204,32 @@ ps3_kbm_poll(void)
 		} else if (g_kb_connected) {
 			g_kb_connected = false;
 			memset(g_keys, 0, sizeof(g_keys));
-			g_mod_lshift = g_mod_lctrl = g_mod_lalt = false;
+			g_mod_shift = g_mod_ctrl = g_mod_alt = false;
 		}
 	}
 
-	// Edge-detect F2 to toggle Vehicle Mode
+	// Capture newly pressed A-Z keys for PC cheat codes
+	for (int code = 0x04; code <= 0x1D; code++) {
+		if (g_keys[code] && !g_prev_keys[code]) {
+			int next = (g_cheat_head + 1) & 31;
+			if (next != g_cheat_tail) {
+				g_cheat_buf[g_cheat_head] = (char)('A' + (code - 0x04));
+				g_cheat_head = next;
+			}
+		}
+	}
+	memcpy(g_prev_keys, g_keys, sizeof(g_prev_keys));
+
+	// Edge-detect F2 (Vehicle Mode) and F3 (PC TPP Mouse Cam)
 	bool f2_now = g_keys[HID_F2];
 	if (f2_now && !g_f2_prev)
 		g_car_mode = !g_car_mode;
 	g_f2_prev = f2_now;
+
+	bool f3_now = g_keys[HID_F3];
+	if (f3_now && !g_f3_prev)
+		g_tpp_cam = !g_tpp_cam;
+	g_f3_prev = f3_now;
 
 	// ---- Mouse (drain buffered packets for responsive aim) ----
 	g_mouse_dx = 0;
@@ -249,13 +285,15 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle)
 	if (lx != 0) pad->ANA_L_H = clamp_axis(128 + lx);
 	if (ly != 0) pad->ANA_L_V = clamp_axis(128 + ly);
 
-	// ---- Right Stick: Mouse ----
-	if (g_mouse_dx != 0) {
-		pad->ANA_R_H = clamp_axis(128 + mouse_to_stick_offset(g_mouse_dx));
-	}
-	if (g_mouse_dy != 0) {
-		int dy = g_invert_y ? -g_mouse_dy : g_mouse_dy;
-		pad->ANA_R_V = clamp_axis(128 + mouse_to_stick_offset(dy));
+	// ---- Right Stick fallback (only when PC TPP Cam is toggled OFF via F3) ----
+	if (!g_tpp_cam) {
+		if (g_mouse_dx != 0) {
+			pad->ANA_R_H = clamp_axis(128 + mouse_to_stick_offset(g_mouse_dx));
+		}
+		if (g_mouse_dy != 0) {
+			int dy = g_invert_y ? -g_mouse_dy : g_mouse_dy;
+			pad->ANA_R_V = clamp_axis(128 + mouse_to_stick_offset(dy));
+		}
 	}
 
 	// ---- Buttons (merge with DualShock 3 so controller stays active) ----
@@ -263,8 +301,8 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle)
 	bool rmb = (g_mouse_buttons & 0x02) != 0;
 	bool mmb = (g_mouse_buttons & 0x04) != 0;
 
-	// Cross: Sprint on foot / Accelerate in car
-	if (g_mod_lshift || (driving && g_keys[HID_W])) {
+	// Cross: Sprint on foot (Left/Right Shift) / Accelerate in car
+	if (g_mod_shift || (driving && g_keys[HID_W])) {
 		pad->BTN_CROSS = 1;
 		pad->PRE_CROSS = 255;
 	}
@@ -276,7 +314,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle)
 	}
 
 	// Circle: Fire / Attack
-	if (lmb || g_mod_lctrl) {
+	if (lmb || g_mod_ctrl) {
 		pad->BTN_CIRCLE = 1;
 		pad->PRE_CIRCLE = 255;
 	}
@@ -287,7 +325,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle)
 		pad->PRE_TRIANGLE = 255;
 	}
 
-	// R1: Lock-on aim / Handbrake in car
+	// R1: Aim / Handbrake in car
 	if (rmb || (driving && g_keys[HID_SPACE])) {
 		pad->BTN_R1 = 1;
 		pad->PRE_R1 = 255;
@@ -332,4 +370,25 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle)
 	if (g_keys[HID_DOWN])  { pad->BTN_DOWN = 1;  pad->PRE_DOWN = 255; }
 	if (g_keys[HID_LEFT])  { pad->BTN_LEFT = 1;  pad->PRE_LEFT = 255; }
 	if (g_keys[HID_RIGHT]) { pad->BTN_RIGHT = 1; pad->PRE_RIGHT = 255; }
+}
+
+char
+ps3_kbm_pop_cheat_char(void)
+{
+	if (g_cheat_head == g_cheat_tail)
+		return 0;
+	char c = g_cheat_buf[g_cheat_tail];
+	g_cheat_tail = (g_cheat_tail + 1) & 31;
+	return c;
+}
+
+bool
+ps3_kbm_get_tpp_mouse(float *out_dx, float *out_dy)
+{
+	if (!g_inited || !g_tpp_cam)
+		return false;
+
+	if (out_dx) *out_dx = (float)g_mouse_dx * g_tpp_sens;
+	if (out_dy) *out_dy = (float)(g_invert_y ? -g_mouse_dy : g_mouse_dy) * g_tpp_sens;
+	return true;
 }
