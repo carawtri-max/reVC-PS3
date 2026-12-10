@@ -20,6 +20,10 @@
 
 #include "ps3_platform.h"
 #include "ps3_kbm.h"
+
+#ifdef MAX_PADS
+#undef MAX_PADS
+#endif
 #include "Pad.h"
 #include "Camera.h"
 
@@ -266,15 +270,15 @@ PS3_PadPoll(void)
 	// PC Typed Cheat Codes (A-Z)
 	char cheat_ch;
 	while ((cheat_ch = ps3_kbm_pop_cheat_char()) != 0) {
-		CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
+		CPad::GetPad(0)->AddToCheatString(cheat_ch);
 	}
 
 	// PC 360-degree TPP Mouse Camera (F3 to toggle ON/OFF)
 	float tpp_dx = 0.0f, tpp_dy = 0.0f;
 	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
 		CCamera::m_bUseMouse3rdPerson = true;
-		CPad::PCTempMouseControllerState.X += tpp_dx;
-		CPad::PCTempMouseControllerState.Y += tpp_dy;
+		CPad::PCTempMouseControllerState.x += tpp_dx;
+		CPad::PCTempMouseControllerState.y += tpp_dy;
 	} else {
 		CCamera::m_bUseMouse3rdPerson = false;
 	}
