@@ -1,28 +1,36 @@
-name: Build PS3 PKG (with USB KB+M)
+name: Build PS3 PKG (USB KBM v2)
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
-  build-pkg:
+  build-ps3:
     runs-on: ubuntu-latest
     container:
-      image: mayo2853/ps3dev-latest:latest
+      image: mayo2853/ps3dev-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Build PS3 PKG
+      - name: Build reVC-PS3 PKG
         run: |
-          export PS3DEV=/usr/local/ps3dev
-          export PSL1GHT=$PS3DEV
-          export PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH
           make -C ps3 -j$(nproc)
+          ls -la ps3/
 
-      - name: Upload built PKG
+      - name: Collect PKG artifact
+        run: |
+          mkdir -p out_pkg
+          find ps3 -maxdepth 3 \( -name "*.pkg" -o -name "EBOOT.BIN" \) -exec cp -v {} out_pkg/ \;
+          ls -la out_pkg/
+
+      - name: Upload PS3 PKG
         uses: actions/upload-artifact@v4
         with:
-          name: ps3-kbm-pkg
-          path: ps3/*.pkg
+          name: reVC-PS3-KBM-v2
+          path: out_pkg/
+          if-no-files-found: error
