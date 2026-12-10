@@ -1,21 +1,19 @@
-#ifndef PS3_KBM_H
-#define PS3_KBM_H
+#pragma once
 
+#include <stdbool.h>
 #include <io/pad.h>
 
 #ifdef __cplusplus
 extern "C" {
-void ps3_kbm_init(const char *config_dir = 0);
-void ps3_kbm_shutdown(void);
-void ps3_kbm_poll(void);
-void ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle = false);
-}
-#else
-#include <stdbool.h>
+#endif
+
 void ps3_kbm_init(const char *config_dir);
 void ps3_kbm_shutdown(void);
 void ps3_kbm_poll(void);
 void ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle);
-#endif
+char ps3_kbm_pop_cheat_char(void);
+bool ps3_kbm_get_tpp_mouse(float *out_dx, float *out_dy);
 
+#ifdef __cplusplus
+}
 #endif
