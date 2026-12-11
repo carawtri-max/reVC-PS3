@@ -68,20 +68,17 @@ static float g_smooth_dy = 0.0f;
 static float g_aim_smooth_dx = 0.0f;
 static float g_aim_smooth_dy = 0.0f;
 
-// Smooth hold timers for mouse-wheel sniper zoom
 static int  g_zoom_in_frames = 0;
 static int  g_zoom_out_frames = 0;
 
-// Prevent Enter/Space used in Pause Menu from triggering vehicle exit/jump on resume
 static bool g_enter_menu_lock = false;
 static bool g_space_menu_lock = false;
 
-// F2 = Manual Vehicle Mode override, F3 = PC Standard (Free-Aim + 360 TPP Mouse) toggle
 static bool g_car_mode = false;
 static bool g_tpp_cam = true;
 
-// Sensitivity defaults (scaled live by Pause Menu 3rd & 1st Person Sensitivity)
-static float g_tpp_sens = 3.0f;
+// Smooth TPP mouse sensitivity (prevents camera snapping to top of Tommy)
+static float g_tpp_sens = 1.2f;
 static float g_menu_sens_mult = 1.0f;
 static float g_aim_sens_mult = 1.0f;
 static float g_dz_l = 0.30f;
@@ -154,7 +151,6 @@ mouse_to_stick_offset(int delta)
 	return sign * scaled;
 }
 
-// Smooth proportional stick output for Sniper / M4 / Ruger / RPG / Camera aim
 static int
 mouse_to_aim_stick(float delta, float dz)
 {
@@ -221,7 +217,7 @@ ps3_kbm_poll(void)
 	if (!g_inited)
 		return;
 
-	// ---- Keyboard (drain all queued packets so cheat typing never drops keys) ----
+	// ---- Keyboard ----
 	KbInfo kb_info;
 	memset(&kb_info, 0, sizeof(kb_info));
 	if (ioKbGetInfo(&kb_info) == 0) {
@@ -255,7 +251,6 @@ ps3_kbm_poll(void)
 						cur_keys[code] = true;
 				}
 
-				// Capture newly pressed A-Z keys per packet for PC cheats
 				for (int code = 0x04; code <= 0x1D; code++) {
 					if (cur_keys[code] && !g_keys[code]) {
 						int next = (g_cheat_head + 1) & 63;
@@ -266,7 +261,6 @@ ps3_kbm_poll(void)
 					}
 				}
 
-				// Edge-detect F2 (Manual Vehicle Mode) and F3 (PC Standard + TPP Cam)
 				if (cur_keys[HID_F2] && !g_keys[HID_F2])
 					g_car_mode = !g_car_mode;
 				if (cur_keys[HID_F3] && !g_keys[HID_F3])
@@ -281,7 +275,7 @@ ps3_kbm_poll(void)
 		}
 	}
 
-	// ---- Mouse (drain buffered packets for responsive aim) ----
+	// ---- Mouse ----
 	g_mouse_dx = 0;
 	g_mouse_dy = 0;
 	g_mouse_wheel = 0;
@@ -316,7 +310,6 @@ ps3_kbm_poll(void)
 		}
 	}
 
-	// Smooth mouse deltas for precision Sniper / 1st-Person aiming
 	g_aim_smooth_dx = (float)g_mouse_dx * 0.75f + g_aim_smooth_dx * 0.25f;
 	g_aim_smooth_dy = (float)g_mouse_dy * 0.75f + g_aim_smooth_dy * 0.25f;
 	if (g_mouse_dx == 0 && g_aim_smooth_dx > -0.15f && g_aim_smooth_dx < 0.15f)
@@ -351,7 +344,6 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		if (g_keys[HID_LEFT] || g_keys[HID_A])  { pad->BTN_LEFT = 1;  pad->PRE_LEFT = 255; }
 		if (g_keys[HID_RIGHT] || g_keys[HID_D]) { pad->BTN_RIGHT = 1; pad->PRE_RIGHT = 255; }
 
-		// Confirm / Select: Enter, Numpad Enter, Space, or Left Click -> Cross
 		if (enter_down || g_keys[HID_SPACE] || lmb) {
 			pad->BTN_CROSS = 1;
 			pad->PRE_CROSS = 255;
@@ -359,7 +351,6 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 			if (g_keys[HID_SPACE]) g_space_menu_lock = true;
 		}
 
-		// Go Back: Backspace or Right Click -> Triangle
 		if (g_keys[HID_BACKSPACE] || rmb) {
 			pad->BTN_TRIANGLE = 1;
 			pad->PRE_TRIANGLE = 255;
@@ -380,7 +371,6 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		if (sx != 0) pad->ANA_L_H = clamp_axis(128 + sx);
 		if (sy != 0) pad->ANA_L_V = clamp_axis(128 + sy);
 
-		// Mouse Wheel Zoom In / Out with 10-frame smooth hold
 		if (g_mouse_wheel > 0) {
 			g_zoom_in_frames = 10;
 			g_zoom_out_frames = 0;
@@ -434,25 +424,25 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 
 	bool driving = in_vehicle || g_car_mode;
 
-	// ---- Normal On-Foot / Vehicle / Helicopter Left Stick: WASD + Numpad Pitch ----
+	// ---- Left Stick: WASD + Always-Active Numpad Pitch (works for Heli & RC Heli) ----
 	int lx = 0;
 	int ly = 0;
-	if (g_keys[HID_A]) lx -= 127;
-	if (g_keys[HID_D]) lx += 127;
+	if (g_keys[HID_A] || g_keys[HID_KP_4]) lx -= 127;
+	if (g_keys[HID_D] || g_keys[HID_KP_6]) lx += 127;
 
 	if (!driving) {
 		if (g_keys[HID_W]) ly -= 127;
 		if (g_keys[HID_S]) ly += 127;
-	} else {
-		// Helicopter / RC Heli / Plane / Bike lean: Num 9/8 = Forward, Num 6/2/5 = Back
-		if (g_keys[HID_KP_9] || g_keys[HID_KP_8]) ly -= 127;
-		if (g_keys[HID_KP_6] || g_keys[HID_KP_2] || g_keys[HID_KP_5]) ly += 127;
 	}
+
+	// Helicopter / RC Heli / Plane pitch (works even when RC Heli has bInVehicle == false)
+	if (g_keys[HID_KP_9] || g_keys[HID_KP_8]) ly -= 127;
+	if (g_keys[HID_KP_2] || g_keys[HID_KP_5]) ly += 127;
 
 	if (lx != 0) pad->ANA_L_H = clamp_axis(128 + lx);
 	if (ly != 0) pad->ANA_L_V = clamp_axis(128 + ly);
 
-	// ---- Right Stick fallback (only when PC TPP Cam is toggled OFF via F3) ----
+	// ---- Right Stick fallback (when F3 toggles PC TPP Cam OFF) ----
 	if (!g_tpp_cam) {
 		if (g_mouse_dx != 0) {
 			pad->ANA_R_H = clamp_axis(128 + mouse_to_stick_offset(g_mouse_dx));
@@ -463,66 +453,56 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		}
 	}
 
-	// ---- Buttons (merge with DualShock 3 so controller stays active) ----
-
-	// Cross: Sprint on foot (Left/Right Shift) / Accelerate or Ascend in vehicle
+	// ---- Buttons ----
 	if (g_mod_shift || (driving && g_keys[HID_W])) {
 		pad->BTN_CROSS = 1;
 		pad->PRE_CROSS = 255;
 	}
 
-	// Square: Jump on foot / Brake-Reverse or Descend in vehicle
 	if ((!driving && g_keys[HID_SPACE] && !g_space_menu_lock) || (driving && g_keys[HID_S])) {
 		pad->BTN_SQUARE = 1;
 		pad->PRE_SQUARE = 255;
 	}
 
-	// Circle: Fire / Attack / Drop RC Heli Bomb
-	if (lmb || g_mod_ctrl || (driving && g_keys[HID_KP_0])) {
+	// Fire / Drop RC Heli Bomb (Left Click, Ctrl, or Numpad 0)
+	if (lmb || g_mod_ctrl || g_keys[HID_KP_0]) {
 		pad->BTN_CIRCLE = 1;
 		pad->PRE_CIRCLE = 255;
 	}
 
-	// Triangle: Enter / Exit vehicle
 	if (g_keys[HID_F] || (enter_down && !g_enter_menu_lock)) {
 		pad->BTN_TRIANGLE = 1;
 		pad->PRE_TRIANGLE = 255;
 	}
 
-	// R1: 1st-Person Scope Aim (Sniper/M4/Ruger/RPG/Camera) or Handbrake in car
-	// (Not triggered on Pistol/Shotgun/SMG in PC mode so white circle stays pure free-aim)
 	if ((rmb && (allow_rmb_aim || !g_tpp_cam)) || (driving && g_keys[HID_SPACE] && !g_space_menu_lock)) {
 		pad->BTN_R1 = 1;
 		pad->PRE_R1 = 255;
 	}
 
-	// L1: Action / Radio / Mission trigger
 	if (g_keys[HID_TAB] || g_keys[HID_R]) {
 		pad->BTN_L1 = 1;
 		pad->PRE_L1 = 255;
 	}
 
-	// L2 / R2: Previous / Next weapon (Q/E or Mouse Wheel) + Heli Yaw (Num 1 / Num 3)
-	if (g_keys[HID_Q] || g_mouse_wheel < 0 || (driving && g_keys[HID_KP_1])) {
+	// L2 / R2: Weapon switch + Heli Yaw (Q/E, Wheel, or Numpad 1/3)
+	if (g_keys[HID_Q] || g_mouse_wheel < 0 || g_keys[HID_KP_1]) {
 		pad->BTN_L2 = 1;
 		pad->PRE_L2 = 255;
 	}
-	if (g_keys[HID_E] || g_mouse_wheel > 0 || (driving && g_keys[HID_KP_3])) {
+	if (g_keys[HID_E] || g_mouse_wheel > 0 || g_keys[HID_KP_3]) {
 		pad->BTN_R2 = 1;
 		pad->PRE_R2 = 255;
 	}
 
-	// L3: Crouch / Horn
 	if (g_keys[HID_C] || g_keys[HID_H]) {
 		pad->BTN_L3 = 1;
 	}
 
-	// R3: Look behind / Sub-mission
 	if (mmb || g_keys[HID_G]) {
 		pad->BTN_R3 = 1;
 	}
 
-	// Start / Select
 	if (g_keys[HID_ESC]) {
 		pad->BTN_START = 1;
 	}
@@ -530,7 +510,6 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		pad->BTN_SELECT = 1;
 	}
 
-	// D-Pad: Arrow keys
 	if (g_keys[HID_UP])    { pad->BTN_UP = 1;    pad->PRE_UP = 255; }
 	if (g_keys[HID_DOWN])  { pad->BTN_DOWN = 1;  pad->PRE_DOWN = 255; }
 	if (g_keys[HID_LEFT])  { pad->BTN_LEFT = 1;  pad->PRE_LEFT = 255; }
@@ -596,7 +575,6 @@ ps3_kbm_get_tpp_mouse(float *out_dx, float *out_dy)
 	float raw_x = (float)g_mouse_dx * scale;
 	float raw_y = (float)(g_invert_y ? -g_mouse_dy : g_mouse_dy) * scale;
 
-	// Light smoothing to remove 125Hz USB polling jitter
 	g_smooth_dx = raw_x * 0.75f + g_smooth_dx * 0.25f;
 	g_smooth_dy = raw_y * 0.75f + g_smooth_dy * 0.25f;
 	if (g_mouse_dx == 0 && g_smooth_dx > -0.15f && g_smooth_dx < 0.15f) g_smooth_dx = 0.0f;
