@@ -16,6 +16,8 @@
 #include "Pad.h"
 #include "Camera.h"
 #include "Frontend.h"
+#include "World.h"
+#include "PlayerPed.h"
 
 extern int8 gPS3Sens3rd, gPS3Sens1st;
 
@@ -237,6 +239,33 @@ Trigger(unsigned digital, unsigned pressure)
 	return p * 2.0f - 1.0f;
 }
 
+static bool
+IsFirstPersonAimMode(void)
+{
+	if (TheCamera.ActiveCam >= 3)
+		return false;
+	uint16 mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+	return mode == CCam::MODE_SNIPER ||
+	       mode == CCam::MODE_ROCKETLAUNCHER ||
+	       mode == CCam::MODE_M16_1STPERSON ||
+	       mode == CCam::MODE_CAMERA ||
+	       mode == CCam::MODE_SNIPER_RUNABOUT ||
+	       mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT ||
+	       mode == CCam::MODE_M16_1STPERSON_RUNABOUT ||
+	       mode == CCam::MODE_HELICANNON_1STPERSON;
+}
+
+static bool
+IsFirstPersonWeapon(eWeaponType w)
+{
+	return w == WEAPONTYPE_M4 ||
+	       w == WEAPONTYPE_RUGER ||
+	       w == WEAPONTYPE_SNIPERRIFLE ||
+	       w == WEAPONTYPE_LASERSCOPE ||
+	       w == WEAPONTYPE_ROCKETLAUNCHER ||
+	       w == WEAPONTYPE_CAMERA;
+}
+
 void
 PS3_PadPoll(void)
 {
@@ -247,34 +276,50 @@ PS3_PadPoll(void)
 	int sens1 = (gPS3Sens1st >= 4 && gPS3Sens1st <= 40) ? gPS3Sens1st : 20;
 	ps3_kbm_set_menu_sens((float)sens3 / 20.0f);
 	ps3_kbm_set_aim_sens((float)sens1 / 20.0f);
+	ps3_kbm_set_deadzone_l(PS3_PadDeadzone(false));
 	ps3_kbm_set_deadzone_r(PS3_PadDeadzone(true));
 
 	ps3_kbm_poll();
 
-	// PC Typed Cheat Codes (A-Z)
+	bool in_menu = FrontEndMenuManager.m_bMenuActive;
+	bool in_1st_aim = !in_menu && IsFirstPersonAimMode();
+
+	CPlayerPed *player = FindPlayerPed();
+	bool in_vehicle = player && player->bInVehicle;
+	bool allow_rmb_aim = false;
+	if (player && !in_vehicle && player->GetWeapon()) {
+		allow_rmb_aim = IsFirstPersonWeapon(player->GetWeapon()->m_eWeaponType);
+	}
+
+	// PC Typed Cheat Codes (A-Z) — drain silently if menu is open
 	char cheat_ch;
 	while ((cheat_ch = ps3_kbm_pop_cheat_char()) != 0) {
-		CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
+		if (!in_menu)
+			CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
 	}
 
-	// PC Standard Mode (Free-Aim + 360 TPP Mouse) — F3 to toggle
-	float tpp_dx = 0.0f, tpp_dy = 0.0f;
-	if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
-		FrontEndMenuManager.m_ControlMethod = 0;
-		CCamera::m_bUseMouse3rdPerson = true;
-		CPad::PCTempMouseControllerState.x += tpp_dx;
-		CPad::PCTempMouseControllerState.y += tpp_dy;
+	// PC Standard Mode (White Circle Crosshair + 360 TPP Mouse) — F3 to toggle
+	if (!in_menu) {
+		float tpp_dx = 0.0f, tpp_dy = 0.0f;
+		if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
+			FrontEndMenuManager.m_ControlMethod = 0;
+			CCamera::m_bUseMouse3rdPerson = true;
+			if (!in_1st_aim) {
+				CPad::PCTempMouseControllerState.x += tpp_dx;
+				CPad::PCTempMouseControllerState.y += tpp_dy;
+			}
 
-		unsigned char mb = ps3_kbm_get_mouse_buttons();
-		CPad::PCTempMouseControllerState.LMB = (mb & 0x01) != 0;
-		CPad::PCTempMouseControllerState.RMB = (mb & 0x02) != 0;
-		CPad::PCTempMouseControllerState.MMB = (mb & 0x04) != 0;
-	} else {
-		FrontEndMenuManager.m_ControlMethod = 1;
-		CCamera::m_bUseMouse3rdPerson = false;
+			unsigned char mb = ps3_kbm_get_mouse_buttons();
+			CPad::PCTempMouseControllerState.LMB = (mb & 0x01) != 0;
+			CPad::PCTempMouseControllerState.RMB = (mb & 0x02) != 0;
+			CPad::PCTempMouseControllerState.MMB = (mb & 0x04) != 0;
+		} else {
+			FrontEndMenuManager.m_ControlMethod = 1;
+			CCamera::m_bUseMouse3rdPerson = false;
+		}
 	}
 
-	ps3_kbm_apply_to_pad(&data, false);
+	ps3_kbm_apply_to_pad(&data, in_vehicle, in_menu, in_1st_aim, allow_rmb_aim);
 
 	buttons[GLFW_GAMEPAD_BUTTON_A] = data.BTN_CROSS;
 	buttons[GLFW_GAMEPAD_BUTTON_B] = data.BTN_CIRCLE;
