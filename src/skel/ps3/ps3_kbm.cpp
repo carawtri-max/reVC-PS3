@@ -35,6 +35,16 @@
 #define HID_DOWN       0x51
 #define HID_UP         0x52
 #define HID_KP_ENTER   0x58
+#define HID_KP_1       0x59
+#define HID_KP_2       0x5A
+#define HID_KP_3       0x5B
+#define HID_KP_4       0x5C
+#define HID_KP_5       0x5D
+#define HID_KP_6       0x5E
+#define HID_KP_7       0x5F
+#define HID_KP_8       0x60
+#define HID_KP_9       0x61
+#define HID_KP_0       0x62
 
 static bool g_inited = false;
 static bool g_kb_connected = false;
@@ -424,7 +434,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 
 	bool driving = in_vehicle || g_car_mode;
 
-	// ---- Normal On-Foot / Vehicle Left Stick: WASD ----
+	// ---- Normal On-Foot / Vehicle / Helicopter Left Stick: WASD + Numpad Pitch ----
 	int lx = 0;
 	int ly = 0;
 	if (g_keys[HID_A]) lx -= 127;
@@ -433,6 +443,10 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	if (!driving) {
 		if (g_keys[HID_W]) ly -= 127;
 		if (g_keys[HID_S]) ly += 127;
+	} else {
+		// Helicopter / RC Heli / Plane / Bike lean: Num 9/8 = Forward, Num 6/2/5 = Back
+		if (g_keys[HID_KP_9] || g_keys[HID_KP_8]) ly -= 127;
+		if (g_keys[HID_KP_6] || g_keys[HID_KP_2] || g_keys[HID_KP_5]) ly += 127;
 	}
 
 	if (lx != 0) pad->ANA_L_H = clamp_axis(128 + lx);
@@ -451,20 +465,20 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 
 	// ---- Buttons (merge with DualShock 3 so controller stays active) ----
 
-	// Cross: Sprint on foot (Left/Right Shift) / Accelerate in car
+	// Cross: Sprint on foot (Left/Right Shift) / Accelerate or Ascend in vehicle
 	if (g_mod_shift || (driving && g_keys[HID_W])) {
 		pad->BTN_CROSS = 1;
 		pad->PRE_CROSS = 255;
 	}
 
-	// Square: Jump on foot / Brake-Reverse in car
+	// Square: Jump on foot / Brake-Reverse or Descend in vehicle
 	if ((!driving && g_keys[HID_SPACE] && !g_space_menu_lock) || (driving && g_keys[HID_S])) {
 		pad->BTN_SQUARE = 1;
 		pad->PRE_SQUARE = 255;
 	}
 
-	// Circle: Fire / Attack
-	if (lmb || g_mod_ctrl) {
+	// Circle: Fire / Attack / Drop RC Heli Bomb
+	if (lmb || g_mod_ctrl || (driving && g_keys[HID_KP_0])) {
 		pad->BTN_CIRCLE = 1;
 		pad->PRE_CIRCLE = 255;
 	}
@@ -488,12 +502,12 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		pad->PRE_L1 = 255;
 	}
 
-	// L2 / R2: Previous / Next weapon (Q/E or Mouse Wheel)
-	if (g_keys[HID_Q] || g_mouse_wheel < 0) {
+	// L2 / R2: Previous / Next weapon (Q/E or Mouse Wheel) + Heli Yaw (Num 1 / Num 3)
+	if (g_keys[HID_Q] || g_mouse_wheel < 0 || (driving && g_keys[HID_KP_1])) {
 		pad->BTN_L2 = 1;
 		pad->PRE_L2 = 255;
 	}
-	if (g_keys[HID_E] || g_mouse_wheel > 0) {
+	if (g_keys[HID_E] || g_mouse_wheel > 0 || (driving && g_keys[HID_KP_3])) {
 		pad->BTN_R2 = 1;
 		pad->PRE_R2 = 255;
 	}
