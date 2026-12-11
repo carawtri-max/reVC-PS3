@@ -305,8 +305,11 @@ PS3_PadPoll(void)
 			FrontEndMenuManager.m_ControlMethod = 0;
 			CCamera::m_bUseMouse3rdPerson = true;
 			if (!in_1st_aim) {
-				CPad::PCTempMouseControllerState.x += tpp_dx;
-				CPad::PCTempMouseControllerState.y += tpp_dy;
+				CPad::PCTempMouseControllerState.x = tpp_dx;
+				CPad::PCTempMouseControllerState.y = tpp_dy;
+			} else {
+				CPad::PCTempMouseControllerState.x = 0.0f;
+				CPad::PCTempMouseControllerState.y = 0.0f;
 			}
 
 			unsigned char mb = ps3_kbm_get_mouse_buttons();
