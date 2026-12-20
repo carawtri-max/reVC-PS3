@@ -282,7 +282,7 @@ PS3_PadPoll(void)
 	// ---- True 1:1 Raw PC Mouse Injection (No Spring-Back / No Right-Stick Emulation) ----
 	if (ps3_kbm_is_mouse_connected()) {
 		// 1. Force Standard PC Controls (0 = Standard, 1 = Classic)
-		FrontEndMenuManager.m_ControlMethod = 0;
+		FrontEndMenuManager.m_ControlMethod = CONTROL_STANDARD;
 
 		// 2. Keep 3rd-person PC mouse-look path active
 		TheCamera.m_bUseMouse3rdPerson = true;
@@ -296,14 +296,14 @@ PS3_PadPoll(void)
 			s_cursor_x += (double)mdx;
 			s_cursor_y += (double)mdy;
 
-			// Also feed raw 1:1 deltas & buttons directly into CPad::NewMouseControllerState
+			// Feed raw 1:1 deltas & buttons directly into CPad::NewMouseControllerState
 			CPad::NewMouseControllerState.X = (float)mdx;
 			CPad::NewMouseControllerState.Y = (float)mdy;
-			CPad::NewMouseControllerState.lmb = (mbtn & 0x01) != 0;
-			CPad::NewMouseControllerState.rmb = (mbtn & 0x02) != 0;
-			CPad::NewMouseControllerState.mmb = (mbtn & 0x04) != 0;
-			CPad::NewMouseControllerState.wheelUp = (mwheel > 0);
-			CPad::NewMouseControllerState.wheelDown = (mwheel < 0);
+			CPad::NewMouseControllerState.LMB = (mbtn & 0x01) != 0;
+			CPad::NewMouseControllerState.RMB = (mbtn & 0x02) != 0;
+			CPad::NewMouseControllerState.MMB = (mbtn & 0x04) != 0;
+			CPad::NewMouseControllerState.WHEELUP = (mwheel > 0);
+			CPad::NewMouseControllerState.WHEELDN = (mwheel < 0);
 
 			// Keep Right Stick strictly centered while USB mouse is moving so gamepad never snaps camera back
 			if (mdx != 0 || mdy != 0) {
