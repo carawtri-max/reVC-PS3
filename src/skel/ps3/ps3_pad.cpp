@@ -297,8 +297,8 @@ PS3_PadPoll(void)
 			s_cursor_y += (double)mdy;
 
 			// Feed raw 1:1 deltas & buttons directly into CPad::NewMouseControllerState
-			CPad::NewMouseControllerState.X = (float)mdx;
-			CPad::NewMouseControllerState.Y = (float)mdy;
+			CPad::NewMouseControllerState.x = (float)mdx;
+			CPad::NewMouseControllerState.y = (float)mdy;
 			CPad::NewMouseControllerState.LMB = (mbtn & 0x01) != 0;
 			CPad::NewMouseControllerState.RMB = (mbtn & 0x02) != 0;
 			CPad::NewMouseControllerState.MMB = (mbtn & 0x04) != 0;
