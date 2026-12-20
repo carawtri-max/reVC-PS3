@@ -1,25 +1,21 @@
 // ps3_pad.cpp -- the glfw* calls of the game's input code (see ps3_glfw.h),
-// on the DualShock 3 + USB Keyboard & Mouse (via ps3_kbm).
+// on the DualShock 3 + True 1:1 Raw USB Keyboard & Mouse (ps3_kbm).
 
 #include "common.h"
 #include "crossplatform.h"
+
+#include "World.h"
+#include "PlayerPed.h"
+#include "WeaponType.h"
+#include "Camera.h"
+#include "Frontend.h"
+#include "Pad.h"
 
 #include <io/pad.h>
 #include <sys/systime.h>
 
 #include "ps3_platform.h"
 #include "ps3_kbm.h"
-
-#ifdef MAX_PADS
-#undef MAX_PADS
-#endif
-#include "Pad.h"
-#include "Camera.h"
-#include "Frontend.h"
-#include "World.h"
-#include "PlayerPed.h"
-
-extern int8 gPS3Sens3rd, gPS3Sens1st;
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -34,6 +30,9 @@ static int nopad;
 static unsigned char buttons[15];
 static float axes[6];
 static unsigned char pressure[17];
+
+static double s_cursor_x = 0.0;
+static double s_cursor_y = 0.0;
 
 int8 gPS3DeadzoneL = 6, gPS3DeadzoneR = 6;
 
@@ -73,7 +72,11 @@ PS3_PadInit(void)
 	port = -1;
 	connected = 0;
 
+#ifdef PS3_APPID
+	ps3_kbm_init("/dev_hdd0/game/" PS3_APPID "/USRDIR");
+#else
 	ps3_kbm_init("/dev_hdd0/game/REVCPS300/USRDIR");
+#endif
 }
 
 void
@@ -81,8 +84,8 @@ PS3_PadShutdown(void)
 {
 	if (!initialized)
 		return;
-	PS3_PadRumble(0);
 	ps3_kbm_shutdown();
+	PS3_PadRumble(0);
 	ioPadEnd();
 	initialized = 0;
 	connected = 0;
@@ -239,90 +242,84 @@ Trigger(unsigned digital, unsigned pressure)
 	return p * 2.0f - 1.0f;
 }
 
-static bool
-IsFirstPersonAimMode(void)
-{
-	if (TheCamera.ActiveCam >= 3)
-		return false;
-	uint16 mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
-	return mode == CCam::MODE_SNIPER ||
-	       mode == CCam::MODE_ROCKETLAUNCHER ||
-	       mode == CCam::MODE_M16_1STPERSON ||
-	       mode == CCam::MODE_CAMERA ||
-	       mode == CCam::MODE_SNIPER_RUNABOUT ||
-	       mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT ||
-	       mode == CCam::MODE_M16_1STPERSON_RUNABOUT ||
-	       mode == CCam::MODE_HELICANNON_1STPERSON;
-}
-
-static bool
-IsFirstPersonWeapon(eWeaponType w)
-{
-	return w == WEAPONTYPE_M4 ||
-	       w == WEAPONTYPE_RUGER ||
-	       w == WEAPONTYPE_SNIPERRIFLE ||
-	       w == WEAPONTYPE_LASERSCOPE ||
-	       w == WEAPONTYPE_ROCKETLAUNCHER ||
-	       w == WEAPONTYPE_CAMERA;
-}
-
 void
 PS3_PadPoll(void)
 {
 	ReadPad();
 
-	// Link Pause Menu 3rd Person & 1st Person Sensitivity (20%-200%, 20 = 100%)
-	int sens3 = (gPS3Sens3rd >= 4 && gPS3Sens3rd <= 40) ? gPS3Sens3rd : 20;
-	int sens1 = (gPS3Sens1st >= 4 && gPS3Sens1st <= 40) ? gPS3Sens1st : 20;
-	ps3_kbm_set_menu_sens((float)sens3 / 20.0f);
-	ps3_kbm_set_aim_sens((float)sens1 / 20.0f);
+	// Poll USB Keyboard & Mouse
 	ps3_kbm_set_deadzone_l(PS3_PadDeadzone(false));
 	ps3_kbm_set_deadzone_r(PS3_PadDeadzone(true));
-
 	ps3_kbm_poll();
 
 	bool in_menu = FrontEndMenuManager.m_bMenuActive;
-	bool in_1st_aim = !in_menu && IsFirstPersonAimMode();
+	bool in_vehicle = (FindPlayerVehicle() != nil);
 
-	CPlayerPed *player = FindPlayerPed();
-	bool in_vehicle = player && player->bInVehicle;
+	int cam_mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+	bool in_1st_aim = (cam_mode == CCam::MODE_SNIPER ||
+	                   cam_mode == CCam::MODE_ROCKETLAUNCHER ||
+	                   cam_mode == CCam::MODE_M16_1STPERSON ||
+	                   cam_mode == CCam::MODE_CAMERA);
+
 	bool allow_rmb_aim = false;
-	if (player && !in_vehicle && player->GetWeapon()) {
-		allow_rmb_aim = IsFirstPersonWeapon(player->GetWeapon()->m_eWeaponType);
-	}
-
-	// PC Typed Cheat Codes (A-Z) — drain silently if menu is open
-	char cheat_ch;
-	while ((cheat_ch = ps3_kbm_pop_cheat_char()) != 0) {
-		if (!in_menu)
-			CPad::GetPad(0)->AddToPCCheatString(cheat_ch);
-	}
-
-	// PC Standard Mode (White Circle Crosshair + 360 TPP Mouse) — F3 to toggle
-	if (!in_menu) {
-		float tpp_dx = 0.0f, tpp_dy = 0.0f;
-		if (ps3_kbm_get_tpp_mouse(&tpp_dx, &tpp_dy)) {
-			FrontEndMenuManager.m_ControlMethod = 0;
-			CCamera::m_bUseMouse3rdPerson = true;
-			if (!in_1st_aim) {
-				CPad::PCTempMouseControllerState.x = tpp_dx;
-				CPad::PCTempMouseControllerState.y = tpp_dy;
-			} else {
-				CPad::PCTempMouseControllerState.x = 0.0f;
-				CPad::PCTempMouseControllerState.y = 0.0f;
-			}
-
-			unsigned char mb = ps3_kbm_get_mouse_buttons();
-			CPad::PCTempMouseControllerState.LMB = (mb & 0x01) != 0;
-			CPad::PCTempMouseControllerState.RMB = (mb & 0x02) != 0;
-			CPad::PCTempMouseControllerState.MMB = (mb & 0x04) != 0;
-		} else {
-			FrontEndMenuManager.m_ControlMethod = 1;
-			CCamera::m_bUseMouse3rdPerson = false;
+	CPlayerPed *ped = FindPlayerPed();
+	if (ped) {
+		eWeaponType w = ped->m_weapons[ped->m_currentWeapon].m_eWeaponType;
+		if (w == WEAPONTYPE_SNIPERRIFLE ||
+		    w == WEAPONTYPE_LASERSCOPE ||
+		    w == WEAPONTYPE_ROCKETLAUNCHER ||
+		    w == WEAPONTYPE_M4 ||
+		    w == WEAPONTYPE_RUGER ||
+		    w == WEAPONTYPE_M60 ||
+		    w == WEAPONTYPE_CAMERA) {
+			allow_rmb_aim = true;
 		}
 	}
 
+	// Merge Keyboard + Mouse buttons into padData (zero Right-Stick mouse emulation)
 	ps3_kbm_apply_to_pad(&data, in_vehicle, in_menu, in_1st_aim, allow_rmb_aim);
+
+	// ---- True 1:1 Raw PC Mouse Injection (No Spring-Back / No Right-Stick Emulation) ----
+	if (ps3_kbm_is_mouse_connected()) {
+		// 1. Force Standard PC Controls (0 = Standard, 1 = Classic)
+		FrontEndMenuManager.m_ControlMethod = 0;
+
+		// 2. Keep 3rd-person PC mouse-look path active
+		TheCamera.m_bUseMouse3rdPerson = true;
+
+		int mdx = 0, mdy = 0, mwheel = 0;
+		unsigned char mbtn = 0;
+		ps3_kbm_get_raw_mouse(&mdx, &mdy, &mwheel, &mbtn);
+
+		if (!in_menu) {
+			// Feed raw 1:1 deltas to GLFW cursor (used by CMousePointerStateHelper::GetMouseSetUp)
+			s_cursor_x += (double)mdx;
+			s_cursor_y += (double)mdy;
+
+			// Also feed raw 1:1 deltas & buttons directly into CPad::NewMouseControllerState
+			CPad::NewMouseControllerState.X = (float)mdx;
+			CPad::NewMouseControllerState.Y = (float)mdy;
+			CPad::NewMouseControllerState.lmb = (mbtn & 0x01) != 0;
+			CPad::NewMouseControllerState.rmb = (mbtn & 0x02) != 0;
+			CPad::NewMouseControllerState.mmb = (mbtn & 0x04) != 0;
+			CPad::NewMouseControllerState.wheelUp = (mwheel > 0);
+			CPad::NewMouseControllerState.wheelDown = (mwheel < 0);
+
+			// Keep Right Stick strictly centered while USB mouse is moving so gamepad never snaps camera back
+			if (mdx != 0 || mdy != 0) {
+				data.ANA_R_H = STICK_CENTER;
+				data.ANA_R_V = STICK_CENTER;
+			}
+		}
+	}
+
+	// Feed typed A-Z keys into Vice City PC cheat buffer
+	if (!in_menu) {
+		char c;
+		while ((c = ps3_kbm_pop_cheat_char()) != 0) {
+			CPad::GetPad(0)->AddToPCCheatString(c);
+		}
+	}
 
 	buttons[GLFW_GAMEPAD_BUTTON_A] = data.BTN_CROSS;
 	buttons[GLFW_GAMEPAD_BUTTON_B] = data.BTN_CIRCLE;
@@ -386,28 +383,52 @@ void
 glfwGetCursorPos(GLFWwindow *window, double *xpos, double *ypos)
 {
 	(void)window;
-	if (xpos) *xpos = 0.0;
-	if (ypos) *ypos = 0.0;
+	if (xpos) *xpos = s_cursor_x;
+	if (ypos) *ypos = s_cursor_y;
 }
 
 void
 glfwSetCursorPos(GLFWwindow *window, double xpos, double ypos)
 {
-	(void)window; (void)xpos; (void)ypos;
+	(void)window;
+	s_cursor_x = xpos;
+	s_cursor_y = ypos;
 }
 
 int
 glfwGetMouseButton(GLFWwindow *window, int button)
 {
-	(void)window; (void)button;
+	(void)window;
+	unsigned char mb = ps3_kbm_get_mouse_buttons();
+	if (button == GLFW_MOUSE_BUTTON_LEFT)   return (mb & 0x01) ? GLFW_PRESS : GLFW_RELEASE;
+	if (button == GLFW_MOUSE_BUTTON_RIGHT)  return (mb & 0x02) ? GLFW_PRESS : GLFW_RELEASE;
+	if (button == GLFW_MOUSE_BUTTON_MIDDLE) return (mb & 0x04) ? GLFW_PRESS : GLFW_RELEASE;
 	return GLFW_RELEASE;
 }
 
 int
 glfwGetKey(GLFWwindow *window, int key)
 {
-	(void)window; (void)key;
-	return GLFW_RELEASE;
+	(void)window;
+	switch (key) {
+#ifdef GLFW_KEY_KP_0
+	case GLFW_KEY_KP_0:        return ps3_kbm_is_hid_down(0x62) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_1:        return ps3_kbm_is_hid_down(0x59) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_2:        return ps3_kbm_is_hid_down(0x5A) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_3:        return ps3_kbm_is_hid_down(0x5B) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_4:        return ps3_kbm_is_hid_down(0x5C) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_5:        return ps3_kbm_is_hid_down(0x5D) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_6:        return ps3_kbm_is_hid_down(0x5E) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_7:        return ps3_kbm_is_hid_down(0x5F) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_8:        return ps3_kbm_is_hid_down(0x60) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_9:        return ps3_kbm_is_hid_down(0x61) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_ENTER:    return ps3_kbm_is_hid_down(0x58) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_SUBTRACT: return ps3_kbm_is_hid_down(0x56) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_ADD:      return ps3_kbm_is_hid_down(0x57) ? GLFW_PRESS : GLFW_RELEASE;
+	case GLFW_KEY_KP_DECIMAL:  return ps3_kbm_is_hid_down(0x63) ? GLFW_PRESS : GLFW_RELEASE;
+#endif
+	default:                   return GLFW_RELEASE;
+	}
 }
 
 void
