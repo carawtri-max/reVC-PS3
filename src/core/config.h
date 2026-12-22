@@ -13,7 +13,11 @@ enum Config {
 	MODELINFOSIZE = 6500,	// 4900 on PS2
 	TXDSTORESIZE = 1385,
 	COLSTORESIZE = 31,
+#ifdef __PS3__
+	EXTRADIRSIZE = 512,	// Vice City Deluxe extra mod assets
+#else
 	EXTRADIRSIZE = 256,
+#endif
 	CUTSCENEDIRSIZE = 512,
 
 	SIMPLEMODELSIZE = 3885,
@@ -33,7 +37,11 @@ enum Config {
 	NUMENTRYINFOS = 3200,
 	NUMPEDS = 140,
 	NUMVEHICLES = 110,
+#ifdef __PS3__
+	NUMBUILDINGS = 8500,	// Vice City Deluxe stunt parks & extra map objects
+#else
 	NUMBUILDINGS = 7000,
+#endif
 	NUMTREADABLES = 1,
 #ifdef __PS3__
 	// 460: the autotest's INTRO (mission switcher at Ocean View, 448 objects
@@ -45,7 +53,11 @@ enum Config {
 #endif
 	NUMDUMMIES = 2340,
 	NUMAUDIOSCRIPTOBJECTS = 192,
+#ifdef __PS3__
+	NUMCOLMODELS = 5200,	// Vice City Deluxe extra collision models
+#else
 	NUMCOLMODELS = 4400,
+#endif
 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC
 
 	NUMANIMBLOCKS = 35,
@@ -62,7 +74,11 @@ enum Config {
 	// Link list lengths
 	NUMALPHALIST = 20,
 	NUMBOATALPHALIST = 20,
+#ifdef __PS3__
+	NUMALPHAENTITYLIST = 300,	// High-poly Deluxe cars have more glass/alpha sub-meshes
+#else
 	NUMALPHAENTITYLIST = 200,
+#endif
 	NUMALPHAUNTERWATERENTITYLIST = 30,
 	NUMCOLCACHELINKS = 50,	// patch 46 tried 200: the planes were hardly ever recomputed with 50
 #ifdef __PS3__
@@ -113,7 +129,11 @@ enum Config {
 	NUMPACMANPICKUPS = 256,
 	NUMEVENTS = 64,
 
+#ifdef __PS3__
+	NUM_CARGENS = 256,	// Vice City Deluxe extra parked car spawns
+#else
 	NUM_CARGENS = 185,
+#endif
 
 	NUM_PATH_NODES_IN_AUTOPILOT = 8,
 
@@ -546,4 +566,8 @@ static_assert(false, "SUPPORT_XBOX_SCRIPT and SUPPORT_MOBILE_SCRIPT are mutually
 #define GAMEPAD_MENU		// pad settings page (setup 1-4, controller picture, invert, vibration) instead of the mouse one
 #define NO_MOVIES
 #define PS3_EXTRA_LANGUAGES	// Polish and Russian when TEXT\POLISH.GXT / RUSSIAN.GXT are there (Text.cpp, Font.cpp)
+// Authentic PC Vice City shading preset (preserved alongside Deluxe optimizations)
+#undef PS2_MATFX
+#undef PS2_ALPHA_TEST
+#define PC_WATER
 #endif

@@ -291,6 +291,10 @@ CStreaming::Init2(void)
 		PS3_Logf("[mem] streaming budget %d MB (free user memory %d MB)", mb, freeMB);
 	}
 	desiredNumVehiclesLoaded = (int32)((ms_memoryAvailable / MB - 65) / 3 + 12);
+	// Vice City Deluxe anti-lag: cap simultaneous high-poly vehicle models in RAM/VRAM
+	// to stop streaming thrashing and RSX vertex/texture spikes (still > PS2's 12)
+	if(desiredNumVehiclesLoaded > 14)
+		desiredNumVehiclesLoaded = 14;
 	if(desiredNumVehiclesLoaded > MAXVEHICLESLOADED)
 		desiredNumVehiclesLoaded = MAXVEHICLESLOADED;
 #elif defined FIX_BUGS

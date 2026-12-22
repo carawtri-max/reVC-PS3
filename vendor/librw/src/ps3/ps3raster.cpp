@@ -2485,9 +2485,12 @@ rasterCreateTexture(Raster *raster)
 	forceMipChain(raster, natras);
 
 #ifdef RW_PS3_RSX
-	// big RGBA textures the game asked to keep as DXT (HD radar tiles)
-	if((loadHints & PS3_LOAD_DXT) && dxtNative && isPow2(raster->width) && isPow2(raster->height) &&
-	   raster->width*raster->height >= 256*256){
+	// big RGBA textures the game asked to keep as DXT (HD radar tiles),
+	// plus Vice City Deluxe / HD mod textures (>= 512x512): 4x-8x less VRAM &
+	// RSX texture bandwidth, encoded asynchronously on the texture thread
+	if(dxtNative && isPow2(raster->width) && isPow2(raster->height) &&
+	   (((loadHints & PS3_LOAD_DXT) && raster->width*raster->height >= 256*256) ||
+	    raster->width*raster->height >= 512*512)){
 		natras->vramFmt = PS3_VRAM_DXT;
 		natras->vramDXT = natras->hasAlpha ? 5 : 1;
 	}
