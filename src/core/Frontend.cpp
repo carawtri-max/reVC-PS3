@@ -742,7 +742,7 @@ CMenuManager::CheckSliderMovement(int value)
 		TheCamera.m_fMouseAccelHorzntl += value * 1.0f/200.0f/15.0f;	// ???
 		TheCamera.m_fMouseAccelHorzntl = clamp(TheCamera.m_fMouseAccelHorzntl, 1.0f/3200.0f, 1.0f/200.0f);
 #ifdef FIX_BUGS
-		TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
+		TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #endif
 		break;
 	default:
@@ -3135,15 +3135,13 @@ CMenuManager::LoadSettings()
 #endif
 
 #ifdef FIX_BUGS
-	TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
+	TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #endif
 #ifdef PC_PLAYER_CONTROLS
 	CCamera::m_bUseMouse3rdPerson = m_ControlMethod == CONTROL_STANDARD;
 #endif
 #ifdef __PS3__
-	// a pad only: the PS2 controls (lock-on targeting, classic camera), never
-	// the PC "standard" ones (mouse camera, free aim, no lock-on)
-	m_ControlMethod = CONTROL_CLASSIC;
+	m_ControlMethod = CONTROL_STANDARD;
 	CCamera::m_bUseMouse3rdPerson = false;
 #ifdef GAMEPAD_MENU
 	m_PrefsControllerType = CONTROLLER_DUALSHOCK3;
@@ -4918,9 +4916,9 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 					MousePointerStateHelper.bInvertVertically = false;
 					TheCamera.m_bHeadBob = false;
 #ifdef FIX_BUGS
-					TheCamera.m_fMouseAccelVertical = 0.003f;
+					TheCamera.m_fMouseAccelVertical = 0.0012f;
 #endif
-					TheCamera.m_fMouseAccelHorzntl = 0.0025f;
+					TheCamera.m_fMouseAccelHorzntl = 0.0012f;
 					CVehicle::m_bDisableMouseSteering = true;
 					m_ControlMethod = CONTROL_STANDARD;
 #if defined(PC_PLAYER_CONTROLS)
@@ -5869,11 +5867,7 @@ CMenuManager::PrintMap(void)
 
 	CFont::SetWrapx(MENU_X_RIGHT_ALIGNED(MENU_X_MARGIN));
 	CFont::SetRightJustifyWrap(MENU_X_LEFT_ALIGNED(MENU_X_MARGIN));
-#ifdef __PS3__
-	DisplayHelperText("FEH_MPS");	// the pad's buttons (ps3_textfallback.h), not the PC keys and mouse
-#else
 	DisplayHelperText("FEH_MPH");
-#endif
 }
 
 void

@@ -17,3 +17,4 @@ unsigned char ps3_kbm_get_mouse_buttons(void);
 bool ps3_kbm_is_hid_down(unsigned char hid_code);
 bool ps3_kbm_is_mouse_connected(void);
 void ps3_kbm_get_raw_mouse(int *out_dx, int *out_dy, int *out_wheel, unsigned char *out_buttons);
+float ps3_kbm_get_mouse_sens(bool in_1st_aim);

@@ -16,6 +16,13 @@
 
 #include "ps3_platform.h"
 #include "ps3_kbm.h"
+#include "skeleton.h"
+#include "Clock.h"
+#include "Weather.h"
+#include "Hud.h"
+#include "Vehicle.h"
+#include "Timer.h"
+
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -242,6 +249,204 @@ Trigger(unsigned digital, unsigned pressure)
 	return p * 2.0f - 1.0f;
 }
 
+
+// Forward full USB Keyboard (A-Z, 0-9, Numpad 0-9, Arrows, Space/Enter/Tab/BS/Esc/Nav)
+// directly to reVC's real PC RsKeyboardEventHandler so Redefine Controls & Pause Menu work 100% like PC!
+static void
+PS3_ForwardNumpadEvents(void)
+{
+	static const struct { unsigned char hid; RwInt32 rs_code; } kKeyMap[] = {
+		// Numpad 0-9 & operators
+		{ 0x62, rsPADINS   }, { 0x59, rsPADEND   }, { 0x5A, rsPADDOWN  }, { 0x5B, rsPADPGDN  },
+		{ 0x5C, rsPADLEFT  }, { 0x5D, rsPAD5     }, { 0x5E, rsPADRIGHT }, { 0x5F, rsPADHOME  },
+		{ 0x60, rsPADUP    }, { 0x61, rsPADPGUP  }, { 0x58, rsPADENTER }, { 0x63, rsPADDEL   },
+		{ 0x54, rsDIVIDE   }, { 0x55, rsTIMES    }, { 0x56, rsMINUS    }, { 0x57, rsPLUS     },
+		// Letters A-Z (ASCII uppercase for RsKeyStatus)
+		{ 0x04, 'A' }, { 0x05, 'B' }, { 0x06, 'C' }, { 0x07, 'D' }, { 0x08, 'E' }, { 0x09, 'F' },
+		{ 0x0A, 'G' }, { 0x0B, 'H' }, { 0x0C, 'I' }, { 0x0D, 'J' }, { 0x0E, 'K' }, { 0x0F, 'L' },
+		{ 0x10, 'M' }, { 0x11, 'N' }, { 0x12, 'O' }, { 0x13, 'P' }, { 0x14, 'Q' }, { 0x15, 'R' },
+		{ 0x16, 'S' }, { 0x17, 'T' }, { 0x18, 'U' }, { 0x19, 'V' }, { 0x1A, 'W' }, { 0x1B, 'X' },
+		{ 0x1C, 'Y' }, { 0x1D, 'Z' },
+		// Top row 1-9, 0
+		{ 0x1E, '1' }, { 0x1F, '2' }, { 0x20, '3' }, { 0x21, '4' }, { 0x22, '5' },
+		{ 0x23, '6' }, { 0x24, '7' }, { 0x25, '8' }, { 0x26, '9' }, { 0x27, '0' },
+		// Core PC keys & arrows
+		{ 0x28, rsENTER }, { 0x29, rsESC }, { 0x2A, rsBACKSP }, { 0x2B, rsTAB }, { 0x2C, ' ' },
+		{ 0x49, rsINS }, { 0x4A, rsHOME }, { 0x4B, rsPGUP }, { 0x4C, rsDEL }, { 0x4D, rsEND }, { 0x4E, rsPGDN },
+		{ 0x4F, rsRIGHT }, { 0x50, rsLEFT }, { 0x51, rsDOWN }, { 0x52, rsUP },
+	};
+	static const int kNumKeys = (int)(sizeof(kKeyMap) / sizeof(kKeyMap[0]));
+	static bool prev_down[80] = { false };
+	for (int i = 0; i < kNumKeys; i++) {
+		bool now = ps3_kbm_is_hid_down(kKeyMap[i].hid);
+		if (now != prev_down[i]) {
+			prev_down[i] = now;
+			RsKeyStatus ks;
+			ks.keyCharCode = kKeyMap[i].rs_code;
+			RsKeyboardEventHandler(now ? rsKEYDOWN : rsKEYUP, &ks);
+		}
+	}
+}
+
+
+// On-screen PC Toast notification via GTA's native Help Box
+static void
+PS3_ShowToast(const char *msg)
+{
+	wchar wbuf[96];
+	int i = 0;
+	for (; msg[i] && i < 95; i++)
+		wbuf[i] = (wchar)(unsigned char)msg[i];
+	wbuf[i] = 0;
+	CHud::SetHelpMessage(wbuf, true);
+}
+
+// Live PC Master + Built-in PC Trainer Hotkeys (F5-F12) with On-Screen Popups
+static void
+PS3_ProcessPCHotkeys(void)
+{
+	static bool pf5 = false, pf6 = false, pf7 = false, pf8 = false;
+	static bool pf9 = false, pf10 = false, pf11 = false, pf12 = false;
+	static int s_weather = 0;
+	static int s_time_mode = 0;
+
+	bool f5  = ps3_kbm_is_hid_down(0x3E);
+	bool f6  = ps3_kbm_is_hid_down(0x3F);
+	bool f7  = ps3_kbm_is_hid_down(0x40);
+	bool f8  = ps3_kbm_is_hid_down(0x41);
+	bool f9  = ps3_kbm_is_hid_down(0x42);
+	bool f10 = ps3_kbm_is_hid_down(0x43);
+	bool f11 = ps3_kbm_is_hid_down(0x44);
+	bool f12 = ps3_kbm_is_hid_down(0x45);
+
+	if (f5 && !pf5) {
+		s_time_mode = (s_time_mode + 1) % 3;
+		if (s_time_mode == 0) { CTimer::SetTimeScale(1.0f); PS3_ShowToast("PC SPEED: NORMAL (1.0x)"); }
+		else if (s_time_mode == 1) { CTimer::SetTimeScale(0.5f); PS3_ShowToast("PC BULLET-TIME: SLOW-MO (0.5x)"); }
+		else { CTimer::SetTimeScale(1.5f); PS3_ShowToast("PC TURBO: FAST (1.5x)"); }
+	}
+	if (f6 && !pf6) {
+		FrontEndMenuManager.m_PrefsShowHud = !FrontEndMenuManager.m_PrefsShowHud;
+		PS3_ShowToast(FrontEndMenuManager.m_PrefsShowHud ? "PC HUD: ON" : "PC CINEMATIC MODE: HUD OFF");
+	}
+	if (f7 && !pf7) {
+		FrontEndMenuManager.m_PrefsRadarMode = (FrontEndMenuManager.m_PrefsRadarMode + 1) % 3;
+		PS3_ShowToast("PC RADAR MODE CHANGED");
+	}
+	if (f8 && !pf8) {
+		FrontEndMenuManager.m_PrefsFrameLimiter = !FrontEndMenuManager.m_PrefsFrameLimiter;
+		PS3_ShowToast(FrontEndMenuManager.m_PrefsFrameLimiter ? "PC FPS: 30 FPS LIMITER ON" : "PC FPS: 60 FPS UNLOCKED");
+	}
+#ifdef FREE_CAM
+	if (f9 && !pf9) {
+		TheCamera.bFreeCam = !TheCamera.bFreeCam;
+		PS3_ShowToast(TheCamera.bFreeCam ? "PC 360 FREE-CAM: ON" : "PC 360 FREE-CAM: OFF");
+	}
+#endif
+	if (f10 && !pf10) {
+		CPlayerPed *p = FindPlayerPed();
+		if (p) {
+			p->m_fHealth = 100.0f;
+			p->m_fArmour = 100.0f;
+			p->SetWantedLevel(0);
+		}
+		CVehicle *v = FindPlayerVehicle();
+		if (v) v->m_fHealth = 1000.0f;
+		PS3_ShowToast("PC TRAINER: FULL HP + ARMOR + CAR FIXED + 0 STARS");
+	}
+	if (f11 && !pf11) {
+		static const char *kWNames[6] = { "SUNNY", "CLOUDY", "RAINY", "FOGGY", "EXTRA SUNNY", "HURRICANE" };
+		s_weather = (s_weather + 1) % 6;
+		CWeather::ForceWeatherNow(s_weather);
+		char msg[64];
+		snprintf(msg, sizeof(msg), "PC WEATHER: %s", kWNames[s_weather]);
+		PS3_ShowToast(msg);
+	}
+	if (f12 && !pf12) {
+		uint8 nh = (CClock::GetHours() + 2) % 24;
+		CClock::SetGameClock(nh, 0);
+		char msg[64];
+		snprintf(msg, sizeof(msg), "PC CLOCK: %02d:00", (int)nh);
+		PS3_ShowToast(msg);
+	}
+
+
+	// --- PC Modder God-Mode Suite (Ins / Home / PgUp / PgDn / End / Del) ---
+	static bool s_god_mode = false;
+	static bool s_never_wanted = false;
+	static bool p_ins = false, p_home = false, p_pgdn = false, p_end = false, p_del = false;
+
+	bool k_ins  = ps3_kbm_is_hid_down(0x49); // Insert
+	bool k_home = ps3_kbm_is_hid_down(0x4A); // Home
+	bool k_pgup = ps3_kbm_is_hid_down(0x4B); // Page Up (Hold = Nitro)
+	bool k_del  = ps3_kbm_is_hid_down(0x4C); // Delete
+	bool k_end  = ps3_kbm_is_hid_down(0x4D); // End
+	bool k_pgdn = ps3_kbm_is_hid_down(0x4E); // Page Down
+
+	if (k_ins && !p_ins) {
+		s_god_mode = !s_god_mode;
+		PS3_ShowToast(s_god_mode ? "PC GOD MODE: ON (INVINCIBLE)" : "PC GOD MODE: OFF");
+	}
+	if (k_home && !p_home) {
+		s_never_wanted = !s_never_wanted;
+		PS3_ShowToast(s_never_wanted ? "PC NEVER WANTED: ON (COPS OFF)" : "PC NEVER WANTED: OFF");
+	}
+
+	CPlayerPed *gp = FindPlayerPed();
+	CVehicle *gv = FindPlayerVehicle();
+
+	if (s_god_mode) {
+		if (gp) { gp->m_fHealth = 100.0f; gp->m_fArmour = 100.0f; }
+		if (gv) gv->m_fHealth = 1000.0f;
+	}
+	if (s_never_wanted && gp) {
+		gp->SetWantedLevel(0);
+	}
+
+	// Page Up (Hold): Supercar Nitro Boost in vehicle
+	if (k_pgup && gv) {
+		CVector fwd = gv->GetForward();
+		gv->m_vecMoveSpeed += fwd * 0.045f;
+		float spd = gv->m_vecMoveSpeed.Magnitude();
+		if (spd > 1.85f) {
+			gv->m_vecMoveSpeed *= (1.85f / spd);
+		}
+	}
+
+	// Page Down (Tap): Super Jump on foot / Car Bunny Hop
+	if (k_pgdn && !p_pgdn) {
+		if (gv) {
+			gv->m_vecMoveSpeed.z += 0.35f;
+			PS3_ShowToast("PC CAR HYDRAULIC JUMP!");
+		} else if (gp) {
+			gp->m_vecMoveSpeed.z += 0.42f;
+			PS3_ShowToast("PC SUPER JUMP!");
+		}
+	}
+
+	// End (Tap): Max Ammo Refill for current weapon
+	if (k_end && !p_end && gp) {
+		CWeapon *w = gp->GetWeapon();
+		if (w && w->m_eWeaponType != WEAPONTYPE_UNARMED) {
+			w->m_nAmmoTotal = 9999;
+			PS3_ShowToast("PC AMMO REFILLED (9999)");
+		}
+	}
+
+	// Delete (Tap): Instant Car Repair + Emergency Stop + Upright Flip
+	if (k_del && !p_del && gv) {
+		gv->m_fHealth = 1000.0f;
+		gv->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.15f);
+		gv->GetMatrix().SetRotateZOnly(gv->GetHeading());
+		PS3_ShowToast("PC CAR REPAIRED & FLIPPED UPRIGHT");
+	}
+
+	p_ins = k_ins; p_home = k_home; p_pgdn = k_pgdn; p_end = k_end; p_del = k_del;
+
+	pf5 = f5; pf6 = f6; pf7 = f7; pf8 = f8;
+	pf9 = f9; pf10 = f10; pf11 = f11; pf12 = f12;
+}
+
 void
 PS3_PadPoll(void)
 {
@@ -251,6 +456,8 @@ PS3_PadPoll(void)
 	ps3_kbm_set_deadzone_l(PS3_PadDeadzone(false));
 	ps3_kbm_set_deadzone_r(PS3_PadDeadzone(true));
 	ps3_kbm_poll();
+	PS3_ForwardNumpadEvents();
+	PS3_ProcessPCHotkeys();
 
 	bool in_menu = FrontEndMenuManager.m_bMenuActive;
 	bool in_vehicle = (FindPlayerVehicle() != nil);
@@ -292,13 +499,18 @@ PS3_PadPoll(void)
 		ps3_kbm_get_raw_mouse(&mdx, &mdy, &mwheel, &mbtn);
 
 		if (!in_menu) {
-			// Feed raw 1:1 deltas to GLFW cursor (used by CMousePointerStateHelper::GetMouseSetUp)
-			s_cursor_x += (double)mdx;
-			s_cursor_y += (double)mdy;
+			// Scale high-DPI USB mouse deltas for buttery 1:1 PC feel (live-adjustable via Num -/+ or [ / ])
+			float sens = ps3_kbm_get_mouse_sens(in_1st_aim);
+			float smdx = (float)mdx * sens;
+			float smdy = (float)mdy * sens;
 
-			// Feed raw 1:1 deltas & buttons directly into CPad::NewMouseControllerState
-			CPad::NewMouseControllerState.x = (float)mdx;
-			CPad::NewMouseControllerState.y = (float)mdy;
+			// Feed scaled deltas to GLFW cursor (used by CMousePointerStateHelper::GetMouseSetUp)
+			s_cursor_x += (double)smdx;
+			s_cursor_y += (double)smdy;
+
+			// Feed scaled deltas & buttons directly into CPad::NewMouseControllerState
+			CPad::NewMouseControllerState.x = smdx;
+			CPad::NewMouseControllerState.y = smdy;
 			CPad::NewMouseControllerState.LMB = (mbtn & 0x01) != 0;
 			CPad::NewMouseControllerState.RMB = (mbtn & 0x02) != 0;
 			CPad::NewMouseControllerState.MMB = (mbtn & 0x04) != 0;
@@ -310,6 +522,24 @@ PS3_PadPoll(void)
 				data.ANA_R_H = STICK_CENTER;
 				data.ANA_R_V = STICK_CENTER;
 			}
+		} else {
+			// Real PC Vice City Pause Menu cursor + Clickable Options + Interactive Map (Drag/Zoom/Waypoint)
+			int32 mx = FrontEndMenuManager.m_nMouseTempPosX + (int32)((float)mdx * 0.70f);
+			int32 my = FrontEndMenuManager.m_nMouseTempPosY + (int32)((float)mdy * 0.70f);
+			if (mx < 0) mx = 0;
+			if (my < 0) my = 0;
+			if (mx > SCREEN_WIDTH) mx = SCREEN_WIDTH;
+			if (my > SCREEN_HEIGHT) my = SCREEN_HEIGHT;
+			FrontEndMenuManager.m_nMouseTempPosX = mx;
+			FrontEndMenuManager.m_nMouseTempPosY = my;
+
+			CPad::NewMouseControllerState.x = (float)mdx;
+			CPad::NewMouseControllerState.y = (float)mdy;
+			CPad::NewMouseControllerState.LMB = (mbtn & 0x01) != 0;
+			CPad::NewMouseControllerState.RMB = (mbtn & 0x02) != 0;
+			CPad::NewMouseControllerState.MMB = (mbtn & 0x04) != 0;
+			CPad::NewMouseControllerState.WHEELUP = (mwheel > 0);
+			CPad::NewMouseControllerState.WHEELDN = (mwheel < 0);
 		}
 	}
 

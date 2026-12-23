@@ -16,6 +16,7 @@
 #define HID_F          0x09
 #define HID_G          0x0A
 #define HID_H          0x0B
+#define HID_P          0x13
 #define HID_Q          0x14
 #define HID_R          0x15
 #define HID_S          0x16
@@ -26,6 +27,10 @@
 #define HID_BACKSPACE  0x2A
 #define HID_TAB        0x2B
 #define HID_SPACE      0x2C
+#define HID_LBRACKET   0x2F
+#define HID_RBRACKET   0x30
+#define HID_KP_MINUS   0x56
+#define HID_KP_PLUS    0x57
 #define HID_1          0x1E
 #define HID_2          0x1F
 #define HID_3          0x20
@@ -91,8 +96,8 @@ static bool g_car_mode = false;
 static bool g_tpp_cam = true;
 
 // Optional kbm.ini settings
-static float g_menu_sens_mult = 1.0f;
-static float g_aim_sens_mult = 1.0f;
+static float g_menu_sens_mult = 0.28f;
+static float g_aim_sens_mult = 0.55f;
 static float g_dz_l = 0.30f;
 static float g_dz_r = 0.30f;
 static bool  g_invert_y = false;
@@ -153,8 +158,8 @@ ps3_kbm_init(const char *config_dir)
 	g_mouse_connected = false;
 	g_car_mode = false;
 	g_tpp_cam = true;
-	g_menu_sens_mult = 1.0f;
-	g_aim_sens_mult = 1.0f;
+	g_menu_sens_mult = 0.28f;
+	g_aim_sens_mult = 0.55f;
 	g_dz_l = 0.30f;
 	g_dz_r = 0.30f;
 
@@ -235,6 +240,16 @@ ps3_kbm_poll(void)
 					g_car_mode = !g_car_mode;
 				if (cur_keys[HID_F3] && !g_keys[HID_F3])
 					g_tpp_cam = !g_tpp_cam;
+				if ((cur_keys[HID_KP_MINUS] && !g_keys[HID_KP_MINUS]) ||
+				    (cur_keys[HID_LBRACKET] && !g_keys[HID_LBRACKET])) {
+					g_menu_sens_mult -= 0.04f;
+					if (g_menu_sens_mult < 0.06f) g_menu_sens_mult = 0.06f;
+				}
+				if ((cur_keys[HID_KP_PLUS] && !g_keys[HID_KP_PLUS]) ||
+				    (cur_keys[HID_RBRACKET] && !g_keys[HID_RBRACKET])) {
+					g_menu_sens_mult += 0.04f;
+					if (g_menu_sens_mult > 1.50f) g_menu_sens_mult = 1.50f;
+				}
 				if ((cur_keys[HID_NUMLOCK] && !g_keys[HID_NUMLOCK]) ||
 				    (cur_keys[HID_F4] && !g_keys[HID_F4]))
 					g_hybrid_numpad = !g_hybrid_numpad;
@@ -307,7 +322,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		if (g_keys[HID_RIGHT] || g_keys[HID_D]) { pad->BTN_RIGHT = 1; pad->PRE_RIGHT = 255; }
 
 		// Confirm / Select: Enter, Numpad Enter, Space, or Left Click -> Cross
-		if (enter_down || g_keys[HID_SPACE] || lmb) {
+		if (enter_down || g_keys[HID_SPACE]) {
 			pad->BTN_CROSS = 1;
 			pad->PRE_CROSS = 255;
 			if (enter_down) g_enter_menu_lock = true;
@@ -315,7 +330,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		}
 
 		// Go Back: Backspace or Right Click -> Triangle
-		if (g_keys[HID_BACKSPACE] || rmb) {
+		if (g_keys[HID_BACKSPACE]) {
 			pad->BTN_TRIANGLE = 1;
 			pad->PRE_TRIANGLE = 255;
 		}
@@ -459,7 +474,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	}
 
 	// L1: Action / Radio / Mission trigger
-	if (g_keys[HID_TAB] || g_keys[HID_R] || (driving && np[7])) {
+	if (g_keys[HID_TAB] || g_keys[HID_R] || (driving && (np[7] || g_mouse_wheel != 0))) {
 		pad->BTN_L1 = 1;
 		pad->PRE_L1 = 255;
 	}
@@ -485,7 +500,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	}
 
 	// Start / Select
-	if (g_keys[HID_ESC]) {
+	if (g_keys[HID_ESC] || g_keys[HID_P]) {
 		pad->BTN_START = 1;
 	}
 	if (g_keys[HID_V]) {
@@ -568,4 +583,10 @@ ps3_kbm_get_raw_mouse(int *out_dx, int *out_dy, int *out_wheel, unsigned char *o
 	if (out_dy) *out_dy = g_invert_y ? -g_mouse_dy : g_mouse_dy;
 	if (out_wheel) *out_wheel = g_mouse_wheel;
 	if (out_buttons) *out_buttons = g_mouse_buttons;
+}
+
+float
+ps3_kbm_get_mouse_sens(bool in_1st_aim)
+{
+	return in_1st_aim ? (g_menu_sens_mult * g_aim_sens_mult) : g_menu_sens_mult;
 }
