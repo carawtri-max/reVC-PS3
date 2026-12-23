@@ -480,7 +480,7 @@ CMenuManager::CMenuManager()
 	m_KeyPressedCode = -1;
 	m_bFrontEnd_ReloadObrTxtGxt = false;
 	m_PrefsMP3BoostVolume = 0;
-	m_PrefsShowSubtitles = 0;
+	m_PrefsShowSubtitles = 1;
 	m_PrefsShowLegends = 1;
 #ifdef ASPECT_RATIO_SCALE
 	m_PrefsUseWideScreen = AR_AUTO;
@@ -489,7 +489,7 @@ CMenuManager::CMenuManager()
 #endif
 	m_PrefsVsync = 0;
 	m_PrefsVsyncDisp = 1;
-	m_PrefsFrameLimiter = 1;
+	m_PrefsFrameLimiter = 0;
 	m_PrefsLanguage = 0;
 	field_54 = 0;
 	m_PrefsAllowNastyGame = 1;
@@ -506,12 +506,8 @@ CMenuManager::CMenuManager()
 	DisplayComboButtonErrMsg = false;
 	m_PrefsDMA = 1;
 	OS_Language = LANG_ENGLISH;
-#ifdef __PS3__
-	m_ControlMethod = CONTROL_CLASSIC;	// a pad: the PS2 controls
-#else
 	m_ControlMethod = CONTROL_STANDARD;
-#endif
-#if defined(PC_PLAYER_CONTROLS) && !defined(__PS3__)
+#if defined(PC_PLAYER_CONTROLS)
 	CCamera::m_bUseMouse3rdPerson = true;
 #else
 	CCamera::m_bUseMouse3rdPerson = false;
@@ -4875,12 +4871,12 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 					SaveSettings();
 				} else if (m_nCurrScreen == MENUPAGE_DISPLAY_SETTINGS) {
 					m_PrefsBrightness = 256;
-					m_PrefsLOD = 1.2f;
+					m_PrefsLOD = 1.7f;
 #ifdef LEGACY_MENU_OPTIONS
 					m_PrefsVsync = true;
 #endif
 					CRenderer::ms_lodDistScale = m_PrefsLOD;
-					m_PrefsShowSubtitles = false;
+					m_PrefsShowSubtitles = true;
 #ifdef ASPECT_RATIO_SCALE
 					m_PrefsUseWideScreen = AR_AUTO;
 #else
@@ -4888,7 +4884,7 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 #endif
 					m_PrefsShowLegends = true;
 					m_PrefsVsyncDisp = true;
-					m_PrefsFrameLimiter = true;
+					m_PrefsFrameLimiter = false;
 					m_PrefsRadarMode = 0;
 					m_PrefsShowHud = true;
 					m_nDisplayVideoMode = m_nPrefsVideoMode;
@@ -4919,19 +4915,15 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 						ControlsManager.InitDefaultControlConfigJoyPad(count);
 					}
 #endif
-					MousePointerStateHelper.bInvertVertically = true;
+					MousePointerStateHelper.bInvertVertically = false;
 					TheCamera.m_bHeadBob = false;
 #ifdef FIX_BUGS
 					TheCamera.m_fMouseAccelVertical = 0.003f;
 #endif
 					TheCamera.m_fMouseAccelHorzntl = 0.0025f;
 					CVehicle::m_bDisableMouseSteering = true;
-#ifdef __PS3__
-					m_ControlMethod = CONTROL_CLASSIC;
-#else
 					m_ControlMethod = CONTROL_STANDARD;
-#endif
-#if defined(PC_PLAYER_CONTROLS) && !defined(__PS3__)
+#if defined(PC_PLAYER_CONTROLS)
 					TheCamera.m_bUseMouse3rdPerson = true;
 #else
 					TheCamera.m_bUseMouse3rdPerson = false;
