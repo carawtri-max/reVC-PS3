@@ -26,14 +26,26 @@
 #define HID_BACKSPACE  0x2A
 #define HID_TAB        0x2B
 #define HID_SPACE      0x2C
+#define HID_1          0x1E
+#define HID_2          0x1F
+#define HID_3          0x20
+#define HID_4          0x21
+#define HID_5          0x22
+#define HID_6          0x23
+#define HID_7          0x24
+#define HID_8          0x25
+#define HID_9          0x26
+#define HID_0          0x27
 #define HID_F2         0x3B
 #define HID_F3         0x3C
+#define HID_F4         0x3D
 #define HID_PAGEUP     0x4B
 #define HID_PAGEDOWN   0x4E
 #define HID_RIGHT      0x4F
 #define HID_LEFT       0x50
 #define HID_DOWN       0x51
 #define HID_UP         0x52
+#define HID_NUMLOCK    0x53
 #define HID_KP_ENTER   0x58
 #define HID_KP_1       0x59
 #define HID_KP_2       0x5A
@@ -58,6 +70,8 @@ static int  g_cheat_tail = 0;
 static bool g_mod_shift = false;
 static bool g_mod_ctrl = false;
 static bool g_mod_alt = false;
+static bool g_mod_ralt = false;
+static bool g_hybrid_numpad = false;
 
 static u8   g_mouse_buttons = 0;
 static int  g_mouse_dx = 0;
@@ -197,6 +211,7 @@ ps3_kbm_poll(void)
 				g_mod_ctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0) ||
 				              (kb_data.mkey._KbMkeyU._KbMkeyS.r_ctrl != 0);
 				g_mod_alt   = (kb_data.mkey._KbMkeyU._KbMkeyS.l_alt != 0);
+				g_mod_ralt  = (kb_data.mkey._KbMkeyU._KbMkeyS.r_alt != 0);
 
 				for (int i = 0; i < kb_data.nb_keycode; i++) {
 					u16 code = kb_data.keycode[i] & 0xFF;
@@ -220,13 +235,16 @@ ps3_kbm_poll(void)
 					g_car_mode = !g_car_mode;
 				if (cur_keys[HID_F3] && !g_keys[HID_F3])
 					g_tpp_cam = !g_tpp_cam;
+				if ((cur_keys[HID_NUMLOCK] && !g_keys[HID_NUMLOCK]) ||
+				    (cur_keys[HID_F4] && !g_keys[HID_F4]))
+					g_hybrid_numpad = !g_hybrid_numpad;
 
 				memcpy(g_keys, cur_keys, sizeof(g_keys));
 			}
 		} else if (g_kb_connected) {
 			g_kb_connected = false;
 			memset(g_keys, 0, sizeof(g_keys));
-			g_mod_shift = g_mod_ctrl = g_mod_alt = false;
+			g_mod_shift = g_mod_ctrl = g_mod_alt = g_mod_ralt = false;
 		}
 	}
 
@@ -318,8 +336,11 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 			g_zoom_in_frames = 0;
 		}
 
-		bool zoom_in = g_keys[HID_E] || g_keys[HID_PAGEUP];
-		bool zoom_out = g_keys[HID_Q] || g_keys[HID_PAGEDOWN];
+		bool use_top_num = g_hybrid_numpad || g_mod_ralt;
+		bool np9 = g_keys[HID_KP_9] || (use_top_num && g_keys[HID_9]);
+		bool np3 = g_keys[HID_KP_3] || (use_top_num && g_keys[HID_3]);
+		bool zoom_in = g_keys[HID_E] || g_keys[HID_PAGEUP] || np9;
+		bool zoom_out = g_keys[HID_Q] || g_keys[HID_PAGEDOWN] || np3;
 
 		if (g_zoom_in_frames > 0) {
 			g_zoom_in_frames--;
@@ -362,7 +383,21 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 
 	bool driving = in_vehicle || g_car_mode;
 
-	// ---- Left Stick: WASD + Helicopter/Plane Numpad Pitch ----
+	// ---- Unified Numpad 0-9 (Physical KP 0-9 always active + Top-Row 0-9 via NumLock/F4/RAlt) ----
+	bool use_top_num = g_hybrid_numpad || g_mod_ralt;
+	bool np[10];
+	np[0] = g_keys[HID_KP_0] || (use_top_num && g_keys[HID_0]);
+	np[1] = g_keys[HID_KP_1] || (use_top_num && g_keys[HID_1]);
+	np[2] = g_keys[HID_KP_2] || (use_top_num && g_keys[HID_2]);
+	np[3] = g_keys[HID_KP_3] || (use_top_num && g_keys[HID_3]);
+	np[4] = g_keys[HID_KP_4] || (use_top_num && g_keys[HID_4]);
+	np[5] = g_keys[HID_KP_5] || (use_top_num && g_keys[HID_5]);
+	np[6] = g_keys[HID_KP_6] || (use_top_num && g_keys[HID_6]);
+	np[7] = g_keys[HID_KP_7] || (use_top_num && g_keys[HID_7]);
+	np[8] = g_keys[HID_KP_8] || (use_top_num && g_keys[HID_8]);
+	np[9] = g_keys[HID_KP_9] || (use_top_num && g_keys[HID_9]);
+
+	// ---- Left Stick: WASD + Helicopter/Plane/Bike Numpad Pitch ----
 	int lx = 0;
 	int ly = 0;
 	if (g_keys[HID_A]) lx -= 127;
@@ -372,15 +407,24 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 		if (g_keys[HID_W]) ly -= 127;
 		if (g_keys[HID_S]) ly += 127;
 	} else {
-		// Helicopter / RC Heli / Plane / Bike lean: Num 9/8 = Forward, Num 6/2/5 = Back
-		if (g_keys[HID_KP_9] || g_keys[HID_KP_8]) ly -= 127;
-		if (g_keys[HID_KP_6] || g_keys[HID_KP_2] || g_keys[HID_KP_5]) ly += 127;
+		// Helicopter / RC Heli / Plane / Bike lean: Num 9/8 = Forward, Num 6/2 = Back
+		if (np[9] || np[8]) ly -= 127;
+		if (np[6] || np[2]) ly += 127;
 	}
 
 	if (lx != 0) pad->ANA_L_H = clamp_axis(128 + lx);
 	if (ly != 0) pad->ANA_L_V = clamp_axis(128 + ly);
 
-	// ZERO Right-Stick emulation here — mouse goes directly to CPad::NewMouseControllerState
+	// Right Stick in vehicle: Rhino Tank Turret & Firetruck Cannon (Num 4/6/8/2)
+	if (driving) {
+		int rx = 0, ry = 0;
+		if (np[4]) rx -= 127;
+		if (np[6]) rx += 127;
+		if (np[8] || np[9]) ry -= 127;
+		if (np[2]) ry += 127;
+		if (rx != 0) pad->ANA_R_H = clamp_axis(128 + rx);
+		if (ry != 0) pad->ANA_R_V = clamp_axis(128 + ry);
+	}
 
 	// ---- Buttons (merge with DualShock 3 so controller stays active) ----
 
@@ -397,7 +441,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	}
 
 	// Circle: Fire / Attack / Drop RC Heli Bomb
-	if (lmb || g_mod_ctrl || (driving && g_keys[HID_KP_0])) {
+	if (lmb || g_mod_ctrl || np[0]) {
 		pad->BTN_CIRCLE = 1;
 		pad->PRE_CIRCLE = 255;
 	}
@@ -415,17 +459,17 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	}
 
 	// L1: Action / Radio / Mission trigger
-	if (g_keys[HID_TAB] || g_keys[HID_R]) {
+	if (g_keys[HID_TAB] || g_keys[HID_R] || (driving && np[7])) {
 		pad->BTN_L1 = 1;
 		pad->PRE_L1 = 255;
 	}
 
 	// L2 / R2: Previous / Next weapon (Q/E or Mouse Wheel) + Heli Yaw (Num 1 / Num 3)
-	if (g_keys[HID_Q] || g_mouse_wheel < 0 || (driving && g_keys[HID_KP_1])) {
+	if (g_keys[HID_Q] || g_mouse_wheel < 0 || np[1] || (!driving && (np[4] || np[7]))) {
 		pad->BTN_L2 = 1;
 		pad->PRE_L2 = 255;
 	}
-	if (g_keys[HID_E] || g_mouse_wheel > 0 || (driving && g_keys[HID_KP_3])) {
+	if (g_keys[HID_E] || g_mouse_wheel > 0 || np[3] || (!driving && np[9])) {
 		pad->BTN_R2 = 1;
 		pad->PRE_R2 = 255;
 	}
@@ -436,7 +480,7 @@ ps3_kbm_apply_to_pad(padData *pad, bool in_vehicle, bool in_menu, bool in_1st_ai
 	}
 
 	// R3: Look behind / Sub-mission
-	if (mmb || g_keys[HID_G]) {
+	if (mmb || g_keys[HID_G] || np[5]) {
 		pad->BTN_R3 = 1;
 	}
 
