@@ -22,6 +22,9 @@
 #include "Hud.h"
 #include "Vehicle.h"
 #include "Timer.h"
+#include "Weapon.h"
+#include <stdio.h>
+#include <math.h>
 
 
 #define STICK_CENTER 128
@@ -437,7 +440,8 @@ PS3_ProcessPCHotkeys(void)
 	if (k_del && !p_del && gv) {
 		gv->m_fHealth = 1000.0f;
 		gv->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.15f);
-		gv->GetMatrix().SetRotateZOnly(gv->GetHeading());
+		CVector fdir = gv->GetForward();
+		gv->SetHeading(atan2f(-fdir.x, fdir.y));
 		PS3_ShowToast("PC CAR REPAIRED & FLIPPED UPRIGHT");
 	}
 
